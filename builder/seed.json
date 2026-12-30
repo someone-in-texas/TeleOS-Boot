@@ -1,0 +1,12 @@
+{
+  "node-v24.24.0-linux-x64.tar.xz": ["https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz", "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17"],
+  "builder.qcow2": ["https://cloud.debian.org/images/cloud/trixie/20261217-2695/debian-13-genericcloud-amd64-20261217-2695.qcow2", "95353a3ba8480eb3560ccbb6cff82738d9d0fb066cc30fff9ce8d6978468f8cb82d5b935b8f150d3f481f33dba62be6b2236e7a79111e33569762269867a2e42"],
+  "linux-image-6.12.117+deb13-cloud-amd64_6.12.117-1_amd64.deb": ["https://deb.debian.org/debian/pool/main/l/linux-signed-amd64/linux-image-6.12.117+deb13-cloud-amd64_6.12.117-1_amd64.deb", "e9893e5295d0549b8852611f12a4b8b5f6cc4b8128dcc2086b9847793b904ab7"],
+  "busybox-static_1.37.0-6+b9_amd64.deb": ["https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6+b9_amd64.deb", "598a3fd92bdafc34cd81196b2952ad36e910e47a4ecf162f8ce5e8e262598e53"],
+  "ovmf.deb": ["https://deb.debian.org/debian/pool/main/e/edk2/ovmf_2025.02-8+deb13u1_all.deb", "78e0d54df11fc77406cb7a0bc9a39e5bca6d1cbe06556b91d9a73491c52decdf"],
+  "InRelease": ["https://snapshot.debian.org/archive/debian/20261230T050000Z/dists/trixie/InRelease", "bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870"],
+  "main.xz": ["https://snapshot.debian.org/archive/debian/20261230T050000Z/dists/trixie/main/binary-amd64/Packages.xz", "be3d7d96a040eda0505c1808cccc67f183bbc05dff0842c50f88e6c396557412"],
+  "non-free-firmware.xz": ["https://snapshot.debian.org/archive/debian/20261230T050000Z/dists/trixie/non-free-firmware/binary-amd64/Packages.xz", "a6805dc5ddda1c8038f410f59be9e3442810deb8f499d2a14c2df5cc50bba311"],
+  "security.inrelease": ["https://snapshot.debian.org/archive/debian-security/20261230T050000Z/dists/trixie-security/InRelease", "2b234f4e3e53f8e9bacdd4eea57c6b8bd5c00cf80e35c84ad951482c70a21a02"],
+  "security.xz": ["https://snapshot.debian.org/archive/debian-security/20261230T050000Z/dists/trixie-security/main/binary-amd64/Packages.xz", "8f480d409eba429e019fd17aaaac1fdf162f82dd2e31a27ac49e45f4874be31d"]
+}

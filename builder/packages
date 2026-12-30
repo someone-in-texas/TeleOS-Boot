@@ -1,0 +1,12 @@
+apt systemd-sysv systemd-timesyncd dbus-user-session libpam-systemd
+linux-image-amd64 busybox-static kmod e2fsprogs ca-certificates
+xserver-xorg-core xserver-xorg-input-libinput xserver-xorg-video-fbdev xinit xauth
+x11-xserver-utils x11-utils xdotool wmctrl openbox unclutter-xfixes
+fonts-dejavu-core fonts-noto-core fonts-droid-fallback fontconfig adwaita-icon-theme
+libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers libvulkan1
+libgtk-3-0t64 libnss3 libatk-bridge2.0-0t64 libasound2t64 libgbm1 libxss1 libcups2t64
+libxcomposite1 libxdamage1 libxrandr2 libxkbcommon0 libdrm2
+pipewire-audio wireplumber pulseaudio-utils alsa-utils libspa-0.2-bluetooth
+network-manager wpasupplicant bluez rfkill polkitd
+python3 python3-gi python3-evdev python3-dbus gir1.2-gtk-3.0 gir1.2-nm-1.0
+firmware-intel-graphics firmware-intel-sound firmware-amd-graphics firmware-iwlwifi firmware-realtek

@@ -1,0 +1,33 @@
+#!/busybox sh
+# PID 1 only in the disposable, offline build VM. No login or cloud-init.
+export PATH=/bin
+/busybox mkdir -p /bin /dev /proc /sys /guest
+/busybox --install -s /bin
+trap 'echo "BUILDER STOP $?"; sync; poweroff -f' EXIT
+set -eu
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+insmod /disk.ko
+for i in $(seq 1 100); do [ -b /dev/vdc ] && break; sleep 0.1; done
+for disk in vda vdb vdc; do
+    case $(cat /sys/block/$disk/serial) in
+        boot-builder) root=/dev/${disk}1 ;;
+        boot-input) src=/dev/$disk ;;
+        boot-output) export DEST=/dev/$disk ;;
+    esac
+done
+mount -t ext4 "$root" /guest
+mount -o bind /dev /guest/dev
+mkdir -p /guest/dev/pts /guest/dev/shm
+mount -t devpts devpts /guest/dev/pts
+mount -t tmpfs tmpfs /guest/dev/shm
+mount -t proc proc /guest/proc
+mount -t sysfs sysfs /guest/sys
+mount -t tmpfs -o size=85% tmpfs /guest/run
+mkdir /guest/run/work
+cd /guest/run/work
+tar xf "$src"
+cp /busybox /guest/run/busybox
+cd /
+exec switch_root /guest /bin/bash /run/work/builder/entry

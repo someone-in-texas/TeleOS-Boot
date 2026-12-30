@@ -1,0 +1,5 @@
+{
+  "arm64.xz": ["https://snapshot.debian.org/archive/debian/20261230T050000Z/dists/trixie/main/binary-arm64/Packages.xz", "5b9a010e6730e4019e90fcb81c92ad59f061955890d691b7d111637d3f8d3dab"],
+  "busybox-static_1.37.0-6+b9_arm64.deb": ["https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6+b9_arm64.deb", "c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c"],
+  "linux-image-6.12.117+deb13-cloud-arm64_6.12.117-1_arm64.deb": ["https://deb.debian.org/debian/pool/main/l/linux-signed-arm64/linux-image-6.12.117+deb13-cloud-arm64_6.12.117-1_arm64.deb", "cc33e288505c3271539beab498aeb4f25e27b8f7c0c49ddb6c506b6d3c50c22f"]
+}

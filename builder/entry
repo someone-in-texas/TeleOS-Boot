@@ -1,0 +1,10 @@
+#!/bin/bash
+# Be PID 1 on the VM's real root so Linux can create unprivileged user namespaces.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+if bash /run/work/builder/run; then
+    echo 'BUILDER COMPLETE'
+else
+    echo "BUILDER STOP $?"
+fi
+sync
+exec /run/busybox poweroff -f

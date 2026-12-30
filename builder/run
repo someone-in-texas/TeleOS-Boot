@@ -1,0 +1,59 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+cd /run/work
+test "$(stat -f -c %T .)" = tmpfs
+test "$(cat /sys/block/${DEST##*/}/serial)" = boot-output
+test "$(uname -m)" = x86_64
+echo "Debian $(cat /etc/debian_version) $(uname -m) $(uname -r)"
+mkdir output
+chmod 755 /run/work
+echo '#!/bin/sh' >/usr/sbin/policy-rc.d
+echo 'exit 101' >>/usr/sbin/policy-rc.d
+chmod 755 /usr/sbin/policy-rc.d
+rm -f /etc/apt/sources.list.d/debian.sources
+cat > /etc/apt/sources.list <<'SOURCES'
+deb file:/run/work/mirror trixie main non-free-firmware
+deb file:/run/work/mirror trixie-security main
+SOURCES
+echo 'Acquire::Languages "none";' >/etc/apt/apt.conf.d/99boot
+apt-get -q update --error-on=any
+install_tools() {
+    apt-get -qy install --no-install-recommends $(cat builder/tools)
+    df -h / /run
+}
+case $(cat step) in
+  plan)
+    touch empty
+    apt-get -y --no-install-recommends --print-uris install $(cat builder/tools) >output/tools.plan
+    apt-get -o Dir::State::status=/run/work/empty -y --no-install-recommends --print-uris install '?essential' $(cat builder/packages) >output/image.plan
+    ;;
+  media)
+    apt-get -qy install --no-install-recommends dosfstools mtools xz-utils e2fsprogs
+    bash builder/media
+    ;;
+  iso)
+    apt-get -qy install --no-install-recommends squashfs-tools xorriso dosfstools mtools grub-efi-amd64-bin grub-common cpio
+    bash builder/iso
+    ;;
+  base)
+    install_tools
+    bash builder/base
+    ;;
+  package)
+    runuser -u nobody -- unshare -Ur true
+    install_tools
+    useradd --home-dir /run/work/tester --shell /bin/bash tester
+    mkdir -p tester/source
+    tar -mxf universal.tar -C tester/source
+    tar -mxJf node.tar.xz --strip-components=2 node-v24.24.0-linux-x64/bin/node
+    test "$(runuser -u tester -- ./node --version)" = v24.24.0
+    chown -R tester:tester tester
+    # Private hidden smoke desktop only. The player has its own PipeWire stack.
+    echo 'pcm.!default { type null }' >/etc/asound.conf
+    runuser -u tester -- bash /run/work/builder/package
+    cp tester/{keyboard,virtual,devices}.tar.gz tester/summary tester/virtual-test output/
+    ;;
+  *) exit 1 ;;
+esac
+(cd output && tar -b 2048 -cf "$DEST" *)

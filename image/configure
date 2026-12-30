@@ -1,0 +1,52 @@
+#!/bin/bash
+set -euo pipefail
+test -f /etc/debian_version
+test "$(cat /etc/hostname)" = teleos
+# Called only inside the new target filesystem.
+useradd -m -u 1000 -U -s /bin/sh player
+usermod -L root
+usermod -L player
+chmod 700 /home/player
+test "$(id -Gn player)" = player
+: >/etc/fstab
+: >/etc/crypttab
+mkdir -p /etc/systemd/logind.conf.d /etc/systemd/journald.conf.d /etc/NetworkManager/conf.d
+printf '[Login]\nNAutoVTs=0\nReserveVT=0\nHandleLidSwitch=ignore\nHandleSuspendKey=ignore\nHandleHibernateKey=ignore\n' >/etc/systemd/logind.conf.d/70-teleos.conf
+printf '[Journal]\nStorage=volatile\nRuntimeMaxUse=16M\n' >/etc/systemd/journald.conf.d/70-teleos.conf
+printf '[main]\ndns=default\n[connectivity]\nenabled=false\n' >/etc/NetworkManager/conf.d/70-teleos.conf
+rm -f /etc/resolv.conf
+ln -s /run/NetworkManager/resolv.conf /etc/resolv.conf
+for unit in getty@.service serial-getty@.service console-getty.service getty.target \
+    rescue.service emergency.service debug-shell.service ctrl-alt-del.target \
+    sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target \
+    swap.target systemd-hibernate-resume.service systemd-fsck@.service systemd-fsck-root.service \
+    systemd-repart.service systemd-pstore.service systemd-boot-random-seed.service \
+    apt-daily.timer apt-daily-upgrade.timer fstrim.timer udisks2.service \
+    e2scrub_all.timer e2scrub_reap.service NetworkManager-wait-online.service; do
+    ln -sf /dev/null "/etc/systemd/system/$unit"
+done
+mkdir -p /etc/systemd/system-generators /etc/systemd/system/multi-user.target.wants
+for generator in systemd-gpt-auto-generator systemd-hibernate-resume-generator systemd-fstab-generator systemd-getty-generator; do
+    ln -sf /dev/null "/etc/systemd/system-generators/$generator"
+done
+ln -sf /lib/systemd/system/multi-user.target /etc/systemd/system/default.target
+ln -sf /etc/systemd/system/teleos.service /etc/systemd/system/multi-user.target.wants/teleos.service
+for tool in xprop xdotool xrandr wmctrl loginctl pactl bluetoothctl nmcli dumpe2fs e2fsck blkid udevadm unshare startx dbus-update-activation-environment; do
+    command -v "$tool" >/dev/null || { echo "Missing command $tool"; exit 1; }
+done
+for tool in sudo sshd udisksctl mdadm lvm; do
+    if command -v "$tool" >/dev/null; then echo "Unexpected tool $tool"; exit 1; fi
+done
+python3 -I -B -c 'import dbus, evdev, gi; gi.require_version("Gtk","3.0"); gi.require_version("NM","1.0"); from gi.repository import Gtk, NM'
+test -e /usr/lib/xorg/Xorg
+# Check the installed font set, including fallback for full-width punctuation.
+for codepoint in 2192 2605 ff0b ff0d; do
+    test -n "$(fc-list ":charset=$codepoint" family)" || { echo "Missing glyph U+$codepoint"; exit 1; }
+done
+test -e /usr/share/doc/base-files/copyright
+test -s /opt/teleos/LICENSES.chromium.html
+test "$(stat -c %a /opt/teleos/TeleOS-Universal)" = 755
+test -z "$(find /opt/teleos \( -perm /6022 -o ! -uid 0 -o -type l \) -print -quit)"
+ldd /opt/teleos/TeleOS-Universal > /tmp/links
+if grep 'not found' /tmp/links; then exit 1; fi
+rm /tmp/links

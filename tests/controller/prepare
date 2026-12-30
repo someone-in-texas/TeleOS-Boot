@@ -1,0 +1,37 @@
+#!/bin/bash
+# PID 1 in the separate, RAM-only gamepad test. Never part of the ISO.
+test "$$" = 1 || exit 1
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
+test "$(cat /sys/block/vda/serial)" = teleos-pad-test
+test "$(stat -f -c %T /)" = tmpfs
+trap 'echo "setup failed"; /usr/bin/busybox poweroff -f' EXIT
+cd /
+echo "$(cat archive.sha256)  devices.tar.gz" | sha256sum -c -
+tar -zxf devices.tar.gz -C opt
+mv /opt/TeleOS-Universal-linux-x64 /opt/teleos
+rm devices.tar.gz
+mkdir -p usr/lib/teleos etc/teleos usr/share/doc/teleos-boot
+install -m 0644 image/system/*.service etc/systemd/system/
+install -m 0644 image/system/rc.xml etc/teleos/
+install -m 0644 image/session/*.py usr/lib/teleos/
+install -m 0755 image/session/session image/session/storage usr/lib/teleos/
+install -m 0644 record.json usr/share/doc/teleos-boot/
+echo teleos >etc/hostname
+printf '127.0.0.1 localhost\n127.0.1.1 teleos\n::1 localhost\n' >etc/hosts
+bash image/configure
+cat >/etc/systemd/system/pad-simulation.service <<'EOF'
+[Unit]
+Description=Standalone gamepad simulation
+After=systemd-udev-trigger.service
+[Service]
+ExecStart=/usr/bin/python3 -I -B -u /joystick.py
+StandardOutput=journal+console
+StandardError=journal+console
+EOF
+ln -s /etc/systemd/system/pad-simulation.service /etc/systemd/system/multi-user.target.wants/
+modprobe uinput
+modprobe joydev
+modprobe evdev
+echo "Controller simulation ready"
+exec /sbin/init

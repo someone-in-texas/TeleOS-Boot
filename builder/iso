@@ -1,0 +1,93 @@
+#!/bin/bash
+# Assemble the UEFI image from a verified package and a fresh Debian target.
+set -euo pipefail
+test "$PWD" = /run/work
+test "$(stat -f -c %T .)" = tmpfs
+test "$(cat /sys/block/${DEST##*/}/serial)" = boot-output
+export LC_ALL=C.UTF-8 TZ=UTC
+archive=$(cat archive.sha256)
+echo "$archive  preview.tar.gz" | sha256sum -c -
+mkdir root unpack source initrd cd cd/live
+tar --warning=no-timestamp --xattrs --numeric-owner -xf base.tar -C root
+# Release guest scratch space before writing the compressed image and ISO.
+rm base.tar
+tar -mxf universal.tar -C source
+tar -xf preview.tar.gz -C unpack --no-same-owner
+app=$PWD/unpack/TeleOS-Universal-linux-x64
+python3 -I source/tools/check_preview.py "$app" "$(cat inventory.sha256)"
+rm preview.tar.gz universal.tar
+mv "$app" root/opt/teleos
+mkdir -p root/usr/lib/teleos root/etc/teleos root/usr/share/doc/teleos-boot
+install -m 0644 image/system/*.service root/etc/systemd/system/
+install -m 0644 image/system/rc.xml root/etc/teleos/
+install -m 0644 image/session/*.py root/usr/lib/teleos/
+install -m 0755 image/session/session image/session/storage root/usr/lib/teleos/
+install -m 0644 LICENSE NOTICE record.json packages.tsv root/usr/share/doc/teleos-boot/
+echo teleos >root/etc/hostname
+printf '127.0.0.1 localhost\n127.0.1.1 teleos\n::1 localhost\n' >root/etc/hosts
+chroot root /bin/bash -s <image/configure
+chroot root python3 -I -B - <builder/notices.py >output/licenses.txt
+for package in grub-common grub-efi-amd64-bin; do
+    test -s "/usr/share/doc/$package/copyright"
+    printf '\n--- Bootloader, %s ---\n' "$package" >>output/licenses.txt
+    cat "/usr/share/doc/$package/copyright" >>output/licenses.txt
+done
+chroot root python3 -I -B - <image/splash.py
+mv root/tmp/boot.png splash.png
+# Resolve kernel modules once. The player initramfs has no package manager,
+# live-config hooks, general purpose block scanner, debug shell or fsck.
+kernels=(root/boot/vmlinuz-*)
+test "${#kernels[@]}" = 1
+kernel=${kernels[0]#root/boot/vmlinuz-}
+echo "BUILD kernel $kernel"
+cp "${kernels[0]}" linux
+test -s "root/usr/lib/modules/$kernel/modules.dep.bin" || chroot root depmod "$kernel"
+mkdir -p initrd/{bin,dev,proc,sys,newroot,lib,state}
+cp root/usr/bin/busybox initrd/bin/
+install -m 0755 image/init image/shutdown initrd/
+for mod in loop squashfs overlay isofs sr_mod sd_mod ahci usb_storage uas xhci_pci ehci_pci ohci_pci uhci_hcd; do
+    chroot root modprobe -S "$kernel" --show-depends "$mod"
+done > modules
+awk '$1=="insmod" && !seen[$2]++ {print $2}' modules > order
+while read -r file; do
+    name=/lib/$(basename "${file%.xz}")
+    if [[ "$file" = *.xz ]]; then xzcat "root$file" > "initrd$name"; else cp "root$file" "initrd$name"; fi
+    echo "$name" >>initrd/modules.list
+done <order
+echo "BUILD squashfs"
+df -h /run
+epoch=1798588800
+(cd root && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) >output/files.sha256
+mksquashfs root cd/live/root.squashfs -comp zstd -Xcompression-level 3 -processors 4 \
+    -noappend -no-progress -all-time "$epoch" -mkfs-time "$epoch"
+(cd cd && sha256sum live/root.squashfs) >initrd/root.sha256
+(cd initrd && find . -print0 | sort -z | xargs -0 touch -h -d "@$epoch" &&
+    find . -print0 | sort -z | cpio --null --reproducible --owner=0:0 -o -H newc) >early.cpio
+echo "BUILD firmware"
+mkdir efi
+# Pin the GRUB memdisk inputs and FAT entries. SquashFS above requires
+# its explicit time flags instead of an inherited SOURCE_DATE_EPOCH.
+export SOURCE_DATE_EPOCH=$epoch
+touch -d "@$epoch" image/grub.cfg splash.png linux early.cpio
+grub-mkstandalone -O x86_64-efi -o efi/BOOTX64.EFI \
+    --locales='' --fonts=unicode --themes='' \
+    --modules='normal linux memdisk tar all_video gfxterm gfxterm_background png echo sleep halt' \
+    --install-modules='normal linux memdisk tar all_video gfxterm gfxterm_background png echo sleep halt' \
+    'boot/grub/grub.cfg=image/grub.cfg' 'boot/mark.png=splash.png' 'boot/linux=linux' 'boot/initrd=early.cpio'
+truncate -s 64M esp.img
+mkfs.vfat -F 32 --invariant -n TELEOS_EFI esp.img
+mmd -i esp.img ::EFI ::EFI/BOOT
+touch -d "@$epoch" efi/BOOTX64.EFI
+mcopy -m -i esp.img efi/BOOTX64.EFI ::EFI/BOOT/BOOTX64.EFI
+cp LICENSE NOTICE record.json packages.tsv output/licenses.txt cd/
+find cd -exec touch -d "@$epoch" {} +
+name=TeleOS-Boot-DP1-amd64.iso
+xorriso -as mkisofs -R -J -V TELEOS_BOOT -iso-level 3 -partition_offset 16 \
+    --modification-date=2026123000000000 --gpt_disk_guid modification-date \
+    -append_partition 2 0xef esp.img -appended_part_as_gpt \
+    -e --interval:appended_partition_2:all:: -no-emul-boot -o "output/$name" cd
+xorriso -indev "output/$name" -report_el_torito plain -report_system_area plain
+sha256sum linux splash.png early.cpio efi/BOOTX64.EFI esp.img cd/live/root.squashfs >output/components.sha256
+cp packages.tsv record.json output/
+dpkg-query -W -f='${Package}\t${Version}\n' | sort >output/builder.tsv
+(cd output && sha256sum "$name" >"$name.sha256")

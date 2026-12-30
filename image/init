@@ -1,0 +1,61 @@
+#!/bin/busybox sh
+# Boot an authenticated, read-only optical/USB payload. No persistence search.
+export PATH=/bin
+/bin/busybox --install -s /bin
+fail() {
+    echo
+    echo "TeleOS Boot could not start. Check the image and try again."
+    echo "No installation was attempted. Turning off."
+    sleep 12
+    poweroff -f
+    while :; do sleep 60; done
+}
+trap fail EXIT
+set -eu
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs -o mode=700,size=55% tmpfs /state
+mkdir -p /state/medium /state/lower /state/upper /state/work
+# The dependency list was resolved for the exact installed kernel at assembly.
+while read -r module; do insmod "$module"; done < /modules.list
+echo 'TeleOS Boot   /   Developer Preview 1'
+echo 'Try TeleOS keeps this session in memory. Powering off clears your progress.'
+find_image() {
+    for device in /sys/block/sr* /sys/block/sd*; do
+        [ -d "$device" ] || continue
+        case "$(readlink -f "$device")" in
+            */usb*/*|*/block/sr*) ;;
+            *) continue ;;
+        esac
+        # Never ask the kernel to guess a filesystem or replay a journal.
+        mount -t iso9660 -o ro,nodev,nosuid,noexec "/dev/${device##*/}" /state/medium 2>/dev/null || continue
+        if [ -f /state/medium/live/root.squashfs ] &&
+           [ ! -L /state/medium/live/root.squashfs ] &&
+           (cd /state/medium && sha256sum -c /root.sha256); then
+            return 0
+        fi
+        umount /state/medium
+    done
+    return 1
+}
+for n in $(seq 1 20); do
+    if find_image; then break; fi
+    sleep 1
+done
+[ "$n" != 20 ] || mountpoint -q /state/medium
+mount -t squashfs -o loop,ro,nodev /state/medium/live/root.squashfs /state/lower
+mount -t overlay overlay -o lowerdir=/state/lower,upperdir=/state/upper,workdir=/state/work /newroot
+mount -t tmpfs -o mode=755,nodev,nosuid,strictatime tmpfs /newroot/run
+# Keep the shutdown environment on a separate executable RAM disk.
+mkdir /newroot/run/initramfs
+mount -t tmpfs -o size=8m,mode=700,nodev,nosuid tmpfs /newroot/run/initramfs
+for folder in bin proc sys dev run oldroot; do mkdir "/newroot/run/initramfs/$folder"; done
+cp /bin/busybox /newroot/run/initramfs/bin/
+cp /shutdown /newroot/run/initramfs/
+mkdir /newroot/run/boot
+mount --move /state /newroot/run/boot
+mount --bind /newroot/opt/teleos /newroot/opt/teleos
+mount -o remount,bind,ro,nodev,nosuid /newroot/opt/teleos
+for fs in proc sys dev; do mount --move "/$fs" "/newroot/$fs"; done
+exec switch_root /newroot /sbin/init

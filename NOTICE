@@ -1,0 +1,26 @@
+TeleOS Boot 3.0.2 developer preview
+
+The TeleOS Boot source code, build scripts and documentation are available
+under the MIT license in LICENSE. Keep the copyright and permission notice
+with copies or substantial portions of that software.
+
+The README screenshots include TeleOS and Comet Run artwork. When you share
+these images, keep the separate media notice in docs/screenshots/NOTICE.
+
+The image includes separately licensed components. See licenses.txt on the
+ISO, /usr/share/doc in the live system, and the original notices in the
+packaged Universal application. Check the terms for Debian packages, the
+bootloader, firmware, runtimes, codecs, controller profiles, games and media.
+Preserve required notices and provide corresponding source where required.
+Review any additional components in your own image.
+
+Project identity
+
+You are welcome to build, share and sell devices running TeleOS or your
+own fork. Identify the maker and support provider. The software license
+does not grant permission to claim or imply official affiliation with,
+approval by or endorsement from the TeleOS project.
+
+An accurate description such as "Powered by TeleOS" is welcome. For a
+modified version, consider "Powered by a fork of TeleOS". Avoid names
+such as "Official TeleOS Console" for independently made devices.

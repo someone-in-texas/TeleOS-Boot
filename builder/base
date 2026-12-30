@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+test "$(cat /sys/block/${DEST##*/}/serial)" = boot-output
+export SOURCE_DATE_EPOCH=1798588800 TZ=UTC
+command -v grub-mkstandalone
+test -e /usr/lib/grub/x86_64-efi/linux.mod
+# Prevent the stock initramfs from scanning for backing devices or swap.
+mmdebstrap --mode=root --variant=apt --format=directory \
+  --architectures=amd64 --include="$(xargs <builder/packages | tr ' ' ',')" \
+  --aptopt='APT::Install-Recommends "false";' --aptopt='Acquire::Languages "none";' \
+  --setup-hook='mkdir -p "$1/run/work/mirror"' \
+  --setup-hook='mount -o bind,ro /run/work/mirror "$1/run/work/mirror"' \
+  --essential-hook='mkdir -p "$1/etc/initramfs-tools/conf.d"; echo RESUME=none >"$1/etc/initramfs-tools/conf.d/resume"' \
+  --customize-hook='umount "$1/run/work/mirror"; rmdir "$1/run/work/mirror" "$1/run/work"' \
+  trixie root 'deb file:/run/work/mirror trixie main non-free-firmware' \
+  'deb file:/run/work/mirror trixie-security main'
+chroot root dpkg-query -W -f='${Package}\t${Version}\n' | sort > output/packages.tsv
+rm -f root/boot/initrd.img-* root/initrd.img* root/etc/apt/sources.list
+rm -rf root/var/lib/apt/lists/* root/var/cache/apt/archives/* root/var/log/* root/var/lib/systemd/random-seed
+: >root/etc/machine-id
+rm -f root/var/lib/dbus/machine-id
+ln -s /etc/machine-id root/var/lib/dbus/machine-id
+tar --format=pax --sort=name --mtime="@$SOURCE_DATE_EPOCH" --xattrs --numeric-owner \
+  --pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime -cf output/base.tar -C root .

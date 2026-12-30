@@ -1,0 +1,39 @@
+#!/bin/bash
+# PID 1 inside the optional ARM64 guest. No user profile or host input.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8
+trap 'sync; exec /run/busybox poweroff -f' EXIT
+test "$(/run/busybox uname -m)" = aarch64
+test "$(uname -m)" = x86_64
+echo 'Linux arm64 with translated amd64 user space'
+mkdir -p /tmp /var/tmp /run/dbus /opt/check /opt/app
+chmod 1777 /tmp
+dbus-uuidgen >/etc/machine-id
+dbus-daemon --system --fork
+dpkg-deb -x /xvfb.deb /
+echo "pcm.!default { type null }" >/etc/asound.conf
+useradd -m -u 1000 -U -s /bin/bash tester
+tar -mxf /universal.tar -C /opt/check
+mkdir -p /opt/check/.local/tmp
+chown -R tester:tester /opt/check
+echo "$(cat /archive)  /preview.tar.gz" | sha256sum -c -
+tar -xzf /preview.tar.gz -C /opt/app
+install -d -m 700 -o tester -g tester /run/test
+cd /opt/check
+runuser -u tester -- unshare -Ur true
+app=/opt/app/TeleOS-Universal-linux-x64
+runuser -u tester -- python3 -I tools/check_preview.py "$app" "$(cat /inventory)"
+if test -f /node.tar.xz; then
+    python3 -I -c 'import tarfile; open("node","xb").write(tarfile.open("/node.tar.xz").extractfile("node-v24.24.0-linux-x64/bin/node").read())'
+    chmod 755 node
+    id=$(sha256sum "$app/resources/host/pads/helper.json" | cut -d' ' -f1)
+    mkdir -p out
+    cp -r "$app/resources/host/pads" "out/pads-$id"
+    runuser -u tester -- ./node tools/check-pads.cjs "$id"
+    echo 'VIRTUAL HELPER PASSED'
+fi
+runuser -u tester -- env XDG_RUNTIME_DIR=/run/test XDG_SESSION_TYPE=x11 \
+    xvfb-run -a -s '-screen 0 1024x576x24 -extension GLX -nolisten tcp' dbus-run-session -- \
+    python3 -I tools/check_preview.py "$app" "$(cat /inventory)" --smoke
+runuser -u tester -- python3 -I tools/check_preview.py "$app" "$(cat /inventory)"
+echo 'TRANSLATED SMOKE PASSED'

@@ -1,0 +1,11 @@
+[Unit]
+Description=Prepare TeleOS session data
+After=local-fs.target systemd-udev-trigger.service
+Before=teleos.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/teleos/storage
+ExecStop=/usr/lib/teleos/storage stop
+TimeoutStartSec=80
+RemainAfterExit=yes

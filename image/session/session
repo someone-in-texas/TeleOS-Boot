@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+umask 077
+cd /home/player
+export XDG_SESSION_TYPE=x11
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_SESSION_TYPE || :
+xsetroot -solid '#060a25'
+xset s off -dpms || :
+openbox --config-file /etc/teleos/rc.xml &
+unclutter --timeout 3 --start-hidden &
+exec python3 -I -B /usr/lib/teleos/console.py

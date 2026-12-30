@@ -1,0 +1,48 @@
+#!/bin/bash
+# Run as a disposable development user. Never use root to launch Electron.
+set -euo pipefail
+test "$(id -u)" -ne 0
+export XDG_SESSION_TYPE=x11 XDG_RUNTIME_DIR="$HOME/runtime"
+export SOURCE_DATE_EPOCH=1798588800 TZ=UTC
+mkdir -m 700 "$XDG_RUNTIME_DIR"
+cd "$HOME/source"
+mkdir -p .local/cache
+cp /run/work/SDL*.tar.gz .local/cache/
+unshare -Ur true
+for mode in keyboard devices virtual; do
+    echo "PREVIEW $mode"
+    flags=()
+    id=none
+    if [ "$mode" != keyboard ]; then
+        id=$(python3 -I tools/pads.py "$mode")
+        [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+        if [ "$mode" = devices ]; then flags=(--device-pads "$id"); else flags=(--virtual-pads "$id"); fi
+    fi
+    if [ "$mode" = virtual ]; then
+        helper_test=passed
+        /run/work/node tools/check-pads.cjs "$id" || helper_test=failed
+        echo "$helper_test" >"$HOME/virtual-test"
+        echo "Virtual controller checks $helper_test"
+    fi
+    record="$HOME/$mode.txt"
+    python3 -I tools/portable.py linux-x64 --directory /run/work "${flags[@]}" | tee "$record"
+    archive=$(awk '/^Unsigned development preview / {print $4}' "$record")
+    sha=$(awk '/^Archive SHA-256 / {print $3}' "$record")
+    inventory=$(awk '/^Inventory SHA-256 / {print $3}' "$record")
+    [[ "$sha" =~ ^[0-9a-f]{64}$ && "$inventory" =~ ^[0-9a-f]{64}$ ]]
+    echo "$sha  $archive" | sha256sum -c -
+    folder="$HOME/$mode"
+    mkdir -m 700 "$folder"
+    tar -xzf "$archive" -C "$folder"
+    folder="$folder/TeleOS-Universal-linux-x64"
+    python3 -I tools/check_preview.py "$folder" "$inventory"
+    result=passed
+    xvfb-run -a -s '-screen 0 1024x576x24 -extension GLX -nolisten tcp' dbus-run-session -- \
+        python3 -I tools/check_preview.py "$folder" "$inventory" --smoke || result=failed
+    python3 -I tools/check_preview.py "$folder" "$inventory"
+    echo "RESULT $mode $sha $inventory $id $result" | tee -a "$HOME/summary"
+    mv "$archive" "$HOME/$mode.tar.gz"
+    # Retain only the validated archives and reports in this disposable guest.
+    test "$HOME" = /run/work/tester
+    rm -rf -- "$HOME/$mode"
+done

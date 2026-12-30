@@ -1,0 +1,71 @@
+#!/bin/bash
+# Only regular files in the disposable builder's RAM filesystem are formatted.
+set -euo pipefail
+test "$PWD" = /run/work
+test "$(stat -f -c %T .)" = tmpfs
+test "$(cat /sys/block/${DEST##*/}/serial)" = boot-output
+test "$(stat -c %U output)" = root
+identity=$(cat identity)
+[[ "$identity" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]]
+mkdir source volume
+tar -mxf universal.tar -C source
+tar -mxJf node.tar.xz --strip-components=2 node-v24.24.0-linux-x64/bin/node
+# Let the selected Universal's own code initialize its app-data marker.
+install -d -o nobody -g nogroup -m 700 volume/config
+runuser -u nobody -- ./node -e '
+  const {previewBase} = require("./source/src/console/storage.cjs")
+  previewBase("/run/work/volume/config", "/opt/teleos")
+'
+base="volume/config/TeleOS Universal Preview"
+test -f "$base/owner"
+test -z "$(find volume -type l -print -quit)"
+chown -R 1000:1000 "$base"
+chown 0:0 volume/config
+chmod 755 volume/config
+install -d -m 755 volume/data
+install -d -o 1000 -g 1000 -m 700 "volume/data/TeleOS Universal" volume/Transfers
+owner=$(sha256sum "$base/owner" | cut -d' ' -f1)
+printf '%s\n' "TeleOS Boot virtual volume 1" "$identity" "$owner" >volume/.teleos
+install -m 0600 compatibility volume/.compatibility
+chmod 600 volume/.teleos
+# A deliberately small data disk, two plausible unrelated filesystems and swap.
+truncate -s 384M output/data.raw
+mkfs.ext4 -q -m 0 -U "$identity" -d volume -L TELEOS_DATA output/data.raw
+truncate -s 64M output/system.raw
+mkfs.vfat --invariant -F 32 -n SYSTEM output/system.raw
+mmd -i output/system.raw ::EFI ::EFI/Microsoft ::EFI/Microsoft/Boot ::Windows ::Windows/System32
+printf '%s\n' 'Synthetic installation sentinel' >probe.txt
+mcopy -i output/system.raw probe.txt ::EFI/Microsoft/Boot/bootmgfw.efi
+mcopy -i output/system.raw probe.txt ::Windows/System32/config.txt
+mkdir other
+echo '/ union' >other/persistence.conf
+truncate -s 24M output/misleading.raw
+mkfs.ext4 -q -m 0 -L persistence -d other output/misleading.raw
+truncate -s 16M output/swap.raw
+chmod 0600 output/swap.raw
+mkswap -L swap output/swap.raw
+if test -f fixtures; then
+    # A valid purpose-created filesystem with very little free space.
+    head -c 31M /dev/urandom >volume/Transfers/filler
+    truncate -s 40M output/full.raw
+    mkfs.ext4 -q -m 0 -U "$identity" -d volume output/full.raw
+    rm volume/Transfers/filler
+    # Only the synthetic root marker changes. No product data is downgraded.
+    echo '999 999' >volume/.compatibility
+    truncate -s 96M output/newer.raw
+    mkfs.ext4 -q -m 0 -U "$identity" -d volume output/newer.raw
+    install -m 0600 compatibility volume/.compatibility
+    chmod 0777 volume/Transfers
+    truncate -s 96M output/unsafe.raw
+    mkfs.ext4 -q -m 0 -U "$identity" -d volume output/unsafe.raw
+    chmod 0700 volume/Transfers
+    truncate -s 96M output/foreign.raw
+    mkfs.ext4 -q -m 0 -d volume output/foreign.raw
+    # Simulate a write-denied app launch on a separate synthetic library.
+    # The filesystem itself is healthy and the player cannot write here.
+    install -o 1000 -g 1000 -m 0700 -d "$base/console-v1"
+    install -o 1000 -g 1000 -m 0600 "$base/owner" "$base/console-v1/owner"
+    chmod 0500 "$base/console-v1"
+    truncate -s 96M output/recovery.raw
+    mkfs.ext4 -q -m 0 -U "$identity" -d volume output/recovery.raw
+fi

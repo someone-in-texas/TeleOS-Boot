@@ -1,0 +1,82 @@
+name: Private preview checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verify sources or also exercise the offline builder
+        required: true
+        type: choice
+        default: verify
+        options:
+          - verify
+          - build
+          - build-and-keep-iso
+
+permissions:
+  contents: read
+
+concurrency:
+  group: teleos-boot-preview
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.mode == 'verify' && 10 || 40 }}
+    steps:
+      - name: Check the disposable runner before checkout
+        if: inputs.mode != 'verify'
+        timeout-minutes: 4
+        run: |
+          test -r /dev/kvm && test -w /dev/kvm || { echo "KVM unavailable"; exit 1; }
+          test "$(df --output=avail -B1 . | tail -1)" -ge 13958643712
+          sudo apt-get -q update
+          sudo apt-get -qy install --no-install-recommends cpio qemu-system-x86 tesseract-ocr tesseract-ocr-eng
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Verify pinned public sources and run local checks
+        if: inputs.mode == 'verify'
+        run: |
+          python3 boot.py fetch --sources-only
+          python3 boot.py verify --sources-only
+      - name: Build and boot offline in disposable guests
+        if: inputs.mode != 'verify'
+        run: |
+          test "$(id -u)" -ne 0
+          python3 boot.py fetch
+          python3 boot.py build
+          python3 boot.py boot --check
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          local = Path(".local")
+          folder = local / json.loads((local / "current.json").read_text())["folder"]
+          report = json.loads((folder / "build.json").read_text())
+          if report["virtualHelper"] != "passed" or report["linuxSmoke"] != dict.fromkeys(
+                  ("keyboard", "virtual", "devices"), "passed"):
+              raise SystemExit("Linux smoke checks incomplete")
+          PY
+      - name: Stage only the verified image and public metadata
+        if: inputs.mode == 'build-and-keep-iso'
+        run: |
+          mkdir -p out/preview
+          cd .local/runs/*-boot-*-devices-*
+          sha256sum -c TeleOS-Boot-DP1-amd64.iso.sha256
+          cp TeleOS-Boot-DP1-amd64.iso TeleOS-Boot-DP1-amd64.iso.sha256 \
+             manifest.json record.json packages.tsv licenses.txt components.sha256 \
+             builder.tsv files.sha256 "$GITHUB_WORKSPACE/out/preview/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.mode == 'build-and-keep-iso'
+        with:
+          name: teleos-boot-preview
+          path: out/preview/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error

@@ -1,0 +1,26 @@
+#!/busybox sh
+# PID 1 in the separate, RAM-only gamepad test. Never part of the ISO.
+test "$$" = 1 || exit 1
+set -eu
+export PATH=/bin
+/busybox mkdir -p /dev /proc /sys /root /bin
+/busybox --install -s /bin
+trap 'echo "Test setup failed"; poweroff -f' EXIT
+mount -t proc proc /proc
+mount -t devtmpfs devtmpfs /dev
+mount -t sysfs sysfs /sys
+insmod /disk.ko
+for n in $(seq 1 20); do [ -b /dev/vda ] && break; sleep .2; done
+test "$(cat /sys/block/vda/serial)" = teleos-pad-test
+test "$(cat /sys/block/vda/ro)" = 1
+mount -t tmpfs -o size=70% tmpfs /root
+cd /root
+tar xf /dev/vda
+tar xmf base.tar
+rm base.tar
+mkdir -p run dev sys proc
+mount --move /dev dev
+mount --move /sys sys
+mount --move /proc proc
+cd /
+exec switch_root /root /bin/bash /prepare

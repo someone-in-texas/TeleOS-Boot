@@ -1,0 +1,19 @@
+#!/bin/busybox sh
+# systemd has stopped the player and synchronized the filesystems. Its final
+# initramfs can release the read-only live loop after leaving the overlay.
+export PATH=/bin
+/bin/busybox --install -s /bin
+sync
+cd /
+umount /oldroot/opt/teleos 2>/dev/null || :
+# systemd normally leaves /run on the old root. Detach only the live stack.
+for base in /oldroot/run/boot /run/boot; do
+    umount "$base/lower" 2>/dev/null || :
+    umount "$base/medium" 2>/dev/null || :
+done
+umount /oldroot 2>/dev/null || :
+sync
+case "$1" in
+    reboot|kexec) exec reboot -f ;;
+    *) exec poweroff -f ;;
+esac
