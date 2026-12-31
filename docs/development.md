@@ -113,8 +113,13 @@ the original Boot revision. It never overwrites the first build.
 | `files.sha256` and `components.sha256` | Installed regular file contents and individual kernel, splash, initramfs, loader, firmware partition and SquashFS hashes |
 | `comparison.json` in the second build | ISO equality plus changed files, components, sidecars and package fields |
 
-Assembly can succeed when the upstream smoke deadlines expire under
-emulation. Inspect `linuxSmoke`, `virtualHelper` and optional
+The package check uses `--boot-guest-smoke` in the offline guest. It allows
+420 seconds for CPU emulation and requires both the native channel marker
+and the synthetic source-change review. The desktop smoke keeps its
+90-second deadline. The simulated pad opens the console Developer Log,
+reads an earlier release and returns to Discover.
+
+Assembly can succeed when a guest smoke deadline expires under emulation. Inspect `linuxSmoke`, `virtualHelper` and optional
 `translatedSmoke`. See the corresponding private `builder.log` or
 `translated/` logs for the last completed check. A separate passing check
 does not erase a failure. Matching package lists alone do not establish byte

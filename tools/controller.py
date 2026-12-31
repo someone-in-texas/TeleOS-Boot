@@ -106,7 +106,12 @@ def settings_and_shop(run, press):
     press("b", "b")
     run.expect("pad-system-return", r"game runtime|about teleos universal", alternate=True)
     time.sleep(1)
-    press("b", "b", "b")
+    press("b", "d", "r", "d", "a")
+    run.expect("pad-developer-log", r"review a new game source|rest of the shop|review new source",
+               alternate=True)
+    press("d")
+    run.expect("pad-older-release", r"power and browse|older progress|history|dec.? 29", alternate=True)
+    press("b", "b", "b", "b")
     run.expect("pad-home", r"comet\s*r[auo]n.*add game.*(windowed|power.*details)")
     press("r", "a")
     run.expect("pad-shop", r"teleos\s*game gallery|enter shop", 90, alternate=True)

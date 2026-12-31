@@ -5,6 +5,20 @@ the ISO and its manifest. A compatible console update can be tried without
 rewriting them. Game Gallery updates follow the normal Universal review
 path. No Boot action publishes or selects a release for desktop users.
 
+## Moving to Boot 3.0.3
+
+Use a new ISO for this release. It includes a new library reader, cached
+catalog history and a different set of application files. The signed
+console updater for 3.0.2 cannot install these changes. An earlier
+**Use ISO version** command always returns to the console on that image.
+
+In a VM, shut down, keep the original ISO and take a powered-off snapshot of
+the VM and its data volume. Try the new image with a fresh test volume or a
+disposable copy first. Verify your library and progress before continuing.
+Later readers store source decisions that the earlier console cannot use.
+Keep the original volume with its original ISO for rollback. This preview
+does not rewrite dedicated hardware or provide a firmware updater.
+
 ## Player controls
 
 Open **System settings** from Boot, or choose **Settings → System → System
@@ -53,6 +67,32 @@ on physical hardware is provisioned by this preview.
 - Keyboard and pointer reviews need a window. Use F11 before **Review
   Installation…**. New shop trust and noneligible operations keep the
   normal desktop restrictions. Game Internet access is a separate decision.
+
+### Review a game that moved
+
+Refresh the original shop online. **Manage Shops → Sources** also shows
+pending moves. For example, the included Game Gallery 1.2.8 explains the
+move of Comet Run from a folder to a standalone repository. Leave the
+subscription in place. Reconnecting can restore missing catalog files.
+Other listings stay available while you decide.
+
+1. Choose **Review New Source**. Check both repositories, folders, verified
+   owners, versions, network access and the shop’s explanation. A trusted
+   shop with the same verified owner can offer this in full screen. Use X
+   for full details, B to cancel, or Right then A to accept with that pad.
+2. If ownership changed or the shop lacks trust, press F11 and use the
+   normal window with a keyboard or mouse. You choose whether to open the
+   GitHub links. Acknowledge the details to continue. Individual version
+   approvals and a preview check cannot accept a move.
+3. The listing changes first. Your installed game remains playable on its
+   original channel. **Change Update Source** appears for eligible games
+   previously installed from that shop. Review the newer version separately
+   to replace the game and redirect future updates. Independent installs,
+   local edits and the bundled starter are separate.
+
+Shop decisions use the same storage as the library. **Try** forgets changes
+on poweroff. Follow the game’s instructions for compatible saves and keep
+the original files. A game ID alone cannot establish save compatibility.
 
 ## What a signed console package can change
 

@@ -4,7 +4,7 @@ Boot a PC straight into [TeleOS](https://teleos.games/). This live ISO
 starts the console in full screen and includes **Comet Run**. You can play
 offline without an account or a desktop installation.
 
-**3.0.2 · Developer Preview 1 · build 6 · Debian x86-64 · UEFI**
+**3.0.3 · Developer Preview 1 · build 7 · Debian x86-64 · UEFI**
 
 **This preview ships as source.** [Build the ISO](#build-from-a-clean-checkout)
 to try it now. A downloadable ISO is planned for an upcoming release.
@@ -74,6 +74,13 @@ device controls as the Boot menu.
   press Right, release and confirm with A. Review **Install…** or **Update…**
   separately with the same gesture. Use Y on the shelf to refresh a trusted
   catalog. A keyboard or mouse review requires windowed mode.
+- Gallery 1.2.8 includes source history. If you see **Source Change
+  Pending**, choose **Review New Source** when online. You can cancel and
+  keep playing. [Switching an installed game’s update source](docs/updates.md#review-a-game-that-moved)
+  takes a second review. Read **Settings → Help & About → TeleOS Developer
+  Log** for changes in this version.
+- Upgrading from Boot 3.0.2 requires a [new ISO](docs/updates.md#moving-to-boot-303).
+  Keep the earlier image and a powered-off copy of its test volume.
 - On a configured image, choose **TeleOS updates → Check for updates**.
   Review the build, select **Install for next launch**, close games and
   quit to Boot. Reopen the console. **Use ISO version** restores the bundled

@@ -34,6 +34,6 @@ if test -f /node.tar.xz; then
 fi
 runuser -u tester -- env XDG_RUNTIME_DIR=/run/test XDG_SESSION_TYPE=x11 \
     xvfb-run -a -s '-screen 0 1024x576x24 -extension GLX -nolisten tcp' dbus-run-session -- \
-    python3 -I tools/check_preview.py "$app" "$(cat /inventory)" --smoke
+    python3 -I tools/check_preview.py "$app" "$(cat /inventory)" --boot-guest-smoke
 runuser -u tester -- python3 -I tools/check_preview.py "$app" "$(cat /inventory)"
 echo 'TRANSLATED SMOKE PASSED'

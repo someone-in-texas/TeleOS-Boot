@@ -76,7 +76,8 @@ def parse(output, variant, upstream):
     check(fields["id"] == upstream["starter"]["id"] and fields["runtime"]["arch"] == "x64"
           and fields["runtime"]["electron"] == upstream["electron"]
           and all(fields.get(key) is True for key in ("home", "liveFlight", "resume", "isolated", "saveData",
-                                                       "channelMarkers", "pinnedGame", "pinnedUpdates")),
+                                                       "channelMarkers", "pinnedGame", "pinnedUpdates",
+                                                       "sourceReview")),
           "unexpected smoke result")
     if variant == "virtual":
         check("VIRTUAL HELPER PASSED" in output and fields["virtualControllers"] is True and

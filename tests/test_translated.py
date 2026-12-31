@@ -12,7 +12,7 @@ class PackageSmoke(unittest.TestCase):
     upstream = {"starter": {"id": "example"}, "electron": "3"}
     fields = {"id": "example", "runtime": {"arch": "x64", "electron": "3"},
               "home": True, "liveFlight": True, "resume": True, "saveData": True, "isolated": True,
-              "channelMarkers": True, "pinnedGame": True, "pinnedUpdates": True}
+              "channelMarkers": True, "pinnedGame": True, "pinnedUpdates": True, "sourceReview": True}
 
     def test_partial_checks_are_failures(self):
         data = "TELEOS_CONSOLE " + json.dumps(self.fields) + "\n"
@@ -22,7 +22,7 @@ class PackageSmoke(unittest.TestCase):
             with self.assertRaises(ValueError):
                 translated.parse(output, "devices", self.upstream)
         self.assertEqual(translated.parse(data + end, "devices", self.upstream), self.fields)
-        for key in ("pinnedGame", "channelMarkers", "pinnedUpdates", "padInstalls"):
+        for key in ("pinnedGame", "channelMarkers", "pinnedUpdates", "padInstalls", "sourceReview"):
             fields = dict(self.fields, virtualControllers=True, padInstalls=True)
             fields[key] = False
             with self.assertRaises(ValueError):

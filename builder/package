@@ -44,7 +44,7 @@ for mode in keyboard devices virtual; do
     python3 -I tools/check_preview.py "$folder" "$inventory"
     result=passed
     xvfb-run -a -s '-screen 0 1024x576x24 -extension GLX -nolisten tcp' dbus-run-session -- \
-        python3 -I tools/check_preview.py "$folder" "$inventory" --smoke || result=failed
+        python3 -I tools/check_preview.py "$folder" "$inventory" --boot-guest-smoke || result=failed
     python3 -I tools/check_preview.py "$folder" "$inventory"
     echo "RESULT $mode $sha $inventory $id $channel $result" | tee -a "$HOME/summary"
     mv "$archive" "$HOME/$mode.tar.gz"
