@@ -4,11 +4,11 @@ Boot 3.0.3 build 7 uses Universal build 101 from
 [boot-integration](https://github.com/someone-in-texas/TeleOS-Universal/tree/boot-integration)
 at the reviewed commit in
 [the lock](../sources.lock.json), using the library baseline from build 100 at
-`921bfcd008e15231ed1e9edd47401ded9e6ce946`. Its contract selects Platform
-`1cc01665323726188d51fb2949eceb4b59bfe461`. The historical Mac reference
+`e28979890ee34c5fa8078637151019b86e003fec`. Its contract selects Platform
+`1c663f2a335e3f0aed1c592af3b774434bf5cc57`. The historical Mac reference
 in that contract stays pinned. The Boot preview has its own build number.
-The shared catalog, settings, source decisions and receipt recovery come
-from the same committed bytes as the desktop preview. The 3.0.2 console
+Boot and the desktop preview use the same code for catalog parsing,
+library storage, source verification and receipt recovery. The 3.0.2 console
 overlay cannot replace these files. This change requires a new base image.
 
 Use a disposable Debian 13.8 (trixie) amd64 builder under QEMU. Assemble a

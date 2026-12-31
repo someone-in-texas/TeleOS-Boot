@@ -14,6 +14,7 @@ channel=$(python3 -I tools/channels.py)
 /run/work/node tools/check-channels.cjs "$channel"
 /run/work/node tests/replace-export.test.cjs --channels "$channel"
 /run/work/node tests/boot.test.cjs --channels "$channel"
+/run/work/node --test tests/source-*.test.cjs tests/gallery-source.test.cjs
 echo "Reviewed installs and updates passed with native channel markers"
 for mode in keyboard devices virtual; do
     echo "PREVIEW $mode"

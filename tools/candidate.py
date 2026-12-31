@@ -135,7 +135,8 @@ def package(dest, proposed=None):
         files.update({p.name: p for p in runtimes(app)})
         files["universal.tar"] = archive(app, Path(tmp))
         files["node.tar.xz"] = seed(next(name for name in SEED if name.startswith("node-v")))
-        builder("package", files, dest)
+        # Three emulated desktop runs, native helpers and source-change tests.
+        builder("package", files, dest, timeout=9000)
     variants = index_packages(dest)
     for name, record in variants.items():
         verify_preview(app, dest / (name + ".tar.gz"), name, record)
