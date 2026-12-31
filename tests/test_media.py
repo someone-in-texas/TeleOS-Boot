@@ -22,6 +22,56 @@ class TestDisks(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(volume.Refused):
                 volume.compatibility(dict(record, libraryBaseline=invalid))
 
+    def test_build_six_needs_the_requested_copy_and_exact_markers(self):
+        old = dict(version="3.0.2", build=6, upstream=dict(universalBuild=99), libraryBaseline=dict(universalBuild=98))
+        new = dict(version="3.0.3", build=7, upstream=dict(universalBuild=101), libraryBaseline=dict(universalBuild=100))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(volume, "COPY", Path(tmp) / "request"):
+            self.assertTrue(volume.compatible((6, 98), old, "A"))
+            self.assertTrue(volume.compatible((7, 100), new, "A"))
+            self.assertFalse(volume.compatible((6, 98), new, "A"))
+            volume.COPY.write_bytes(b"A\0")
+            self.assertTrue(volume.compatible((6, 98), new, "A"))
+            self.assertFalse(volume.compatible((6, 98), new, "B"))
+            for floor in ((5, 98), (6, 99), (8, 100), (7, 98), (0, 1), (999, 999)):
+                self.assertFalse(volume.compatible(floor, new, "A"))
+            for change in (dict(version="3.0.4"), dict(build=8), dict(libraryBaseline=dict(universalBuild=101)),
+                           dict(upstream=dict(universalBuild=102))):
+                self.assertFalse(volume.compatible((6, 98), dict(new, **change), "A"))
+            self.assertFalse(volume.compatible((7, 100), old, "A"))
+
+    def test_only_the_unchanged_explicit_snapshot_has_a_copy_request(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(media, "VOLUMES", Path(tmp).resolve()), \
+                patch.dict(media.SIZES, {k: 1 for k in media.SIZES}):
+            base = media.location("old")
+            base.mkdir(mode=0o700)
+            for key in (*media.SENTINELS, "data"):
+                with (base / (key + ".raw")).open("xb") as stream:
+                    stream.truncate(2**20)
+            media.index(base, "10000000-0000-4000-8000-000000000000", "prior", False)
+            before = {item.name: media.sha(item) for item in base.iterdir()}
+
+            def requested(name):
+                with media.locked(name) as (folder, info):
+                    args, _ = media.attach(folder, info, folder, True)
+                    return any("copy-6-to-7" in arg for arg in args)
+
+            media.snapshot("old", "plain")
+            media.snapshot("old", "upgraded", from_six=True)
+            self.assertFalse(requested("old"))
+            self.assertFalse(requested("plain"))
+            self.assertTrue(requested("upgraded"))
+            with self.assertRaises(FileExistsError):
+                media.snapshot("old", "upgraded", from_six=True)
+            media.snapshot("upgraded", "nested")
+            self.assertFalse(requested("nested"))
+            meta = media.location("upgraded") / "volume.json"
+            (media.location("nested") / "volume.json").write_bytes(meta.read_bytes())
+            self.assertFalse(requested("nested"))
+            with (media.location("upgraded") / "data.raw").open("r+b") as stream:
+                stream.write(b"opened")
+            self.assertFalse(requested("upgraded"))
+            self.assertEqual(before, {item.name: media.sha(item) for item in base.iterdir()})
+
     def test_never_take_a_device_path(self):
         for name in ("../disk", "/dev/sda", "", "two,flags", ".local", "a/b", "device.raw", "foo\n"):
             with self.assertRaises(ValueError):

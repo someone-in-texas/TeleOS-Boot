@@ -14,6 +14,7 @@ MODE = Path("/run/teleos-mode")
 RECORD = Path("/usr/share/doc/teleos-boot/record.json")
 PRODUCT = Path("/sys/class/dmi/id/product_name")
 REQUEST = Path("/sys/firmware/qemu_fw_cfg/by_name/opt/teleos/volume/raw")
+COPY = Path("/sys/firmware/qemu_fw_cfg/by_name/opt/teleos/copy-6-to-7/raw")
 ID = "TeleOS Portable Test"
 BLOCK = Path("/sys/block")
 DRIVE = Path("/dev/vda")
@@ -93,6 +94,21 @@ def compatibility(record):
     return record["build"], baseline["universalBuild"]
 
 
+def requires_copy(floor, record):
+    return (floor == (6, 98) and compatibility(record) == (7, 100) and
+            record.get("version") == "3.0.3" and record["upstream"]["universalBuild"] == 101)
+
+
+def compatible(floor, record, identity):
+    target = compatibility(record)
+    if floor[1] == target[1]:
+        return floor[0] <= target[0]
+    # One explicitly requested VM copy. Older images reject its new floor.
+    # Never infer compatibility from a higher number or a shared game ID.
+    return (requires_copy(floor, record) and COPY.is_file() and
+            COPY.read_bytes().rstrip(b"\0") == identity.encode("ascii"))
+
+
 def layout(root, identity, record):
     directory(root, 0, 0o755)
     require(set(os.listdir(root)) == {"config", "data", "Transfers", "lost+found",
@@ -111,9 +127,7 @@ def layout(root, identity, record):
     previous = small(root / ".compatibility", 0)
     require(re.fullmatch(rb"[1-9][0-9]* [1-9][0-9]*\n", previous), "version")
     floor = tuple(map(int, previous.split()))
-    # There is no automatic Universal migration in this preview.
-    target = compatibility(record)
-    require(floor[0] <= target[0] and floor[1] == target[1], "version")
+    require(compatible(floor, record, identity), "copy" if requires_copy(floor, record) else "version")
     for folder in (profile, root / "data" / CATALOG, root / "Transfers"):
         entries = 0
         for base, directories, files in os.walk(folder, onerror=reject):
@@ -123,7 +137,7 @@ def layout(root, identity, record):
                 require(entries < 100000 and name != ".git" and info.st_uid == 1000 and
                         (stat.S_ISDIR(info.st_mode) or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)))
     check_catalog(profile / "console-v1", root / "data" / CATALOG / "Progress-v1")
-    return floor != target
+    return floor != compatibility(record)
 
 
 def reject(error):

@@ -12,12 +12,29 @@ catalog history and a different set of application files. The signed
 console updater for 3.0.2 cannot install these changes. An earlier
 **Use ISO version** command always returns to the console on that image.
 
-In a VM, shut down, keep the original ISO and take a powered-off snapshot of
-the VM and its data volume. Try the new image with a fresh test volume or a
-disposable copy first. Verify your library and progress before continuing.
-Later readers store source decisions that the earlier console cannot use.
-Keep the original volume with its original ISO for rollback. This preview
-does not rewrite dedicated hardware or provide a firmware updater.
+For the experimental VM volume, shut down the build 6 guest cleanly.
+Keep that image and its original test volume together. Build 7 will refuse
+an unchanged build 6 volume. If you see **Use build 6 or upgrade a copy**,
+choose **Power** and shut down. To try your synthetic data in the new
+preview, use the build 7 tools and an unused copy name. Here `trial` is the
+old volume, `trial-303` is a new copy and `FOLDER` holds the new ISO.
+
+```sh
+python3 boot.py snapshot trial trial-303 --upgrade-from-6
+python3 boot.py boot --image FOLDER --portable trial-303
+```
+
+The request applies only to that exact copy on its first writable boot.
+The guest checks the volume and its save catalog before updating the
+compatibility marker on the copy. Shut down after checking the library.
+Start the same copy again and confirm that settings and progress persist.
+This grants no game permissions and makes no shop decisions for you.
+
+For rollback, use the original volume with its original ISO. Build 6
+cannot read the new source decisions. If the copy is rejected, keep it
+for inspection and start again from the powered-off original. Never edit
+a marker by hand. For a fresh volume, follow [VM storage](development.md#experimental-vm-storage).
+This preview does not rewrite dedicated hardware or provide a firmware updater.
 
 ## Player controls
 

@@ -17,7 +17,7 @@ from machine import qemu
 
 
 SUITES = ("console", "direct", "panel", "operator", "restart", "devices", "controller",
-          "storage", "faults", "upgrade", "updates", "full")
+          "storage", "faults", "upgrade", "library-copy", "updates", "full")
 UPDATE_CASES = ("stage-console", "updated-console", "iso-console")
 
 
@@ -570,7 +570,8 @@ REASONS = {"missing": "selected volume is missing", "duplicate": "identity is am
            "damage": "could not be verified|identity does not match", "readonly": "volume is read.only",
            "full": "too little free space", "newer": "needs a different preview",
            "unsafe": "layout is not recognized", "foreign": "identity does not match",
-           "interrupted": "session did not close cleanly", "downgrade": "needs a different preview"}
+           "interrupted": "session did not close cleanly", "downgrade": "needs a different preview",
+           "uncopied": "use build 6 or upgrade a copy"}
 SCENARIOS = {"boot", "flight", "direct", "devices", "panel", "operator", "restart", "controller", *UPDATE_CASES,
              "portable", "restore", "try", "empty", "recovery", "interrupt", *REASONS}
 
@@ -614,7 +615,7 @@ def test(folder, case="boot", volume=None, usb=False, timeout=900, *, work=None,
             portable = case in REASONS or case in ("portable", "restore", "interrupt", "recovery", *UPDATE_CASES)
             if disks:
                 drives, protected = media.attach(*disks, work, portable, fault, recovery=case == "recovery")
-                if case in ("interrupted", "downgrade"):
+                if case in ("interrupted", "downgrade", "uncopied"):
                     protected["portable0"] = media.disk(disks[0], "data")
                 if case in ("portable", "restore", "interrupt", *UPDATE_CASES):
                     report["dataBefore"] = sha(media.disk(disks[0], "data"))
@@ -665,23 +666,47 @@ def baseline(folder, previous):
     return old["build"]
 
 
+def copy_baseline(current, previous, lock):
+    # This one-way compatibility test is separate from same-format upgrades.
+    vm.verify_iso(previous)
+    old = read(previous / "manifest.json")
+    check(old["bootRevision"] == "53ed46262516e5343692666df0d6fea61b645753" and
+          old["version"] == "3.0.2" and old["build"] == 6 and
+          old["upstream"]["universal"] == "d821cb12b5f4bb13f0a7a587eaf3234e30bbde24" and
+          old["upstream"]["universalBuild"] == 99 and
+          old["libraryBaseline"] == {"universalBuild": 98,
+                                     "universal": "e75cb0478c695eb25700dbf858decf135e8e0505"},
+          "use the released 3.0.2 build 6 image")
+    check(current["version"] == "3.0.3" and current["build"] == 7 and
+          current["upstream"]["universal"] == lock["universal"] and
+          current["upstream"]["universalBuild"] == 101 and
+          current["libraryBaseline"] == lock["libraryBaseline"] and
+          current["libraryBaseline"]["universalBuild"] == 100,
+          "use the reviewed 3.0.3 build 7 image")
+    return old["build"]
+
+
 def suite(folder, name, previous=None, *, update=None):
     """Create all media here. Never accept an operator's volume for destructive tests."""
     check(name in SUITES, "unknown suite")
-    check(name != "upgrade" or previous, "give --previous FOLDER for an upgrade test")
-    check(not previous or name in ("upgrade", "full"), "--previous is for upgrade or full")
+    copying = name == "library-copy"
+    check(name not in ("upgrade", "library-copy") or previous, "give --previous FOLDER for this test")
+    check(not previous or name in ("upgrade", "full", "library-copy"),
+          "--previous is for upgrade, library-copy or full")
     check(name != "updates" or update, "give --update FILE to test a signed console update")
     check(not update or name in ("updates", "full"), "--update is for updates or full")
     digest = vm.verify_iso(folder)
     selected = read(folder / "manifest.json")
-    storage = name in ("full", "storage", "faults", "upgrade", "updates")
+    storage = name in ("full", "storage", "faults", "upgrade", "updates", "library-copy")
     if storage:
         lock = read(LOCK)
         check((selected["build"], selected["upstream"]["universalBuild"]) ==
               (lock["build"], lock["universalBuild"]), "use the current build for storage checks")
     if name in ("panel", "devices", "controller", "full"):
         check(selected["variant"] == "devices", "this suite needs the device-enabled image")
-    first = baseline(folder, previous) if previous else None
+    first = None
+    if previous:
+        first = copy_baseline(selected, previous, lock) if copying else baseline(folder, previous)
     check(shutil.which("tesseract"), "install Tesseract with English data")
     group = stage("suite-" + name)
     report = group / "suite.json"
@@ -733,7 +758,7 @@ def suite(folder, name, previous=None, *, update=None):
         if storage:
             disk = "test-" + uuid.uuid4().hex[:12]
             faults = name in ("faults", "full")
-            if name not in ("upgrade", "updates"):
+            if name not in ("upgrade", "updates", "library-copy"):
                 media.create(disk, fixtures=faults)
                 summary["volume"] = disk
             if update:
@@ -769,11 +794,22 @@ def suite(folder, name, previous=None, *, update=None):
             if previous:
                 old, new = disk + "-old", disk + "-upgrade"
                 summary["upgradeBaseline"] = old
-                media.create(old, baseline=first)
-                if run("portable", old, source=previous):
-                    media.snapshot(old, new)
+                media.create(old, baseline=first, build_six_fixture=copying)
+                if run("portable", old, source=previous) and (not copying or run("uncopied", old)):
+                    if copying:
+                        with media.locked(old) as (path, _):
+                            summary["beforeCopy"] = sha(media.disk(path, "data"))
+                        media.snapshot(old, new, from_six=True)
+                    else:
+                        media.snapshot(old, new)
                     if run("restore", new, usb=True):
+                        if copying:
+                            run("restore", new)
                         run("downgrade", new, source=previous)
+                        if copying:
+                            with media.locked(old) as (path, _):
+                                summary["afterCopy"] = sha(media.disk(path, "data"))
+                            check(summary["beforeCopy"] == summary["afterCopy"], "original disk changed")
                     else:
                         blocked("downgrade", "restore")
                 else:

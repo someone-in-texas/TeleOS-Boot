@@ -54,6 +54,8 @@ def main():
     copy = actions.add_parser("snapshot", help="copy a powered-off local test volume and its sentinels")
     copy.add_argument("name")
     copy.add_argument("destination")
+    copy.add_argument("--upgrade-from-6", action="store_true",
+                      help="allow the 3.0.3 image to open this new copy of a build 6 volume")
     player = actions.add_parser("boot", help="open a visible UEFI session, offline by default")
     player.add_argument("--image", metavar="FOLDER", help="use a specific local candidate")
     player.add_argument("--portable", metavar="NAME", help="use a purpose-created experimental VM volume")
@@ -86,7 +88,7 @@ def main():
     elif args.action == "media":
         info = media.create(args.name, args.fixtures, update=args.update)
     elif args.action == "snapshot":
-        info = media.snapshot(args.name, args.destination)
+        info = media.snapshot(args.name, args.destination, from_six=args.upgrade_from_6)
     elif args.action == "boot":
         if args.check:
             inputs.check(not args.portable, "automated checks never use an existing player volume")

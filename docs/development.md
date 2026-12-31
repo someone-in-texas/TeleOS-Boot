@@ -93,16 +93,21 @@ Keep the original ISO and its neighboring files together.
 python3 boot.py boot --image FOLDER
 python3 boot.py boot --image FOLDER --usb --check
 python3 boot.py test --image FOLDER --suite console
-python3 boot.py test --image FOLDER --suite full --previous OLDER_FOLDER
+python3 boot.py test --image FOLDER --suite full
+python3 boot.py test --image FOLDER --suite library-copy --previous BUILD_6_FOLDER
 python3 boot.py rebuild --image FOLDER
 python3 boot.py use FOLDER
 ```
 
-Use `rebuild --translated --image FOLDER` for the optional extra checks. Use
-`--previous` only with an earlier verified Boot build of the same version
-and upstream pins. Without it, `full` reports the upgrade as untested. On a
-fresh checkout without such a build, omit the argument. A rebuild requires
-the original Boot revision. It never overwrites the first build.
+Use `rebuild --translated --image FOLDER` for the optional extra checks.
+A rebuild requires the original Boot revision. It preserves the first build.
+
+The separate `library-copy` suite takes the released 3.0.2 build 6 image,
+including its sidecars, in a folder under `.local/`. It creates synthetic
+disks and runs the [copy upgrade](updates.md#moving-to-boot-303). Omit that
+suite if you have no earlier image. For `upgrade` and `full`, `--previous`
+still requires an earlier build of the same version and matching pins.
+Without it, `full` lists that same-format upgrade as untested.
 
 | Output in the build directory | What to look for |
 | --- | --- |
@@ -146,6 +151,7 @@ console debug port, renderer hooks, network, physical devices or player data.
 | `restart` | Confirmed guest reset, second welcome and shutdown |
 | `storage` | Fresh and restored sessions with writable test disks and a deliberately interrupted copy |
 | `faults` | Denied library, retry and diagnostics, plus refusal of eight invalid test volumes |
+| `library-copy` | Save with build 6, refuse the original in build 7, restore twice on an explicitly prepared copy, check the original digest and verify build 6 refuses the newer copy |
 | `upgrade` | Save with the earlier build, restore on a copy with the newer build and try the older image against that copy |
 | `updates` | [Signed console trial](updates.md) on a fresh VM library with `--update FILE`, check the running build and original pilot across three boots |
 | `full` | All of the above on a devices build, with image and console upgrades when their inputs are supplied |
@@ -283,8 +289,13 @@ and any migration rules before executing a new revision. Change
 version, Universal build and Boot build. Never select a second Platform pin.
 
 The `libraryBaseline` identifies the Universal revision that established
-the Portable data format. Build 6 runs Universal 99 and keeps the library
-marker at 98. Verification compares protected storage, saves, package,
+the Portable data format. Build 7 runs Universal 101 with marker 100. Build 6 ran
+Universal 99 with marker 98. The save reader and profile bootstrap are
+unchanged. New source decisions and receipt recovery require the new
+reader. Only `snapshot --upgrade-from-6` requests a one-way change from
+6/98 to 7/100 on a new copy. The host checks its name, UUID and full disk
+digest. The guest checks the old marker, UUID, binding and filesystem
+before writing the new marker. An ordinary snapshot carries no request. Verification compares protected storage, saves, package,
 runtime and contract files with that public baseline. Review compatibility
 separately when changing source pins. A new console build alone is no reason
 to change the marker. If those files change, stop and review migration and

@@ -80,7 +80,8 @@ device controls as the Boot menu.
   takes a second review. Read **Settings → Help & About → TeleOS Developer
   Log** for changes in this version.
 - Upgrading from Boot 3.0.2 requires a [new ISO](docs/updates.md#moving-to-boot-303).
-  Keep the earlier image and a powered-off copy of its test volume.
+  Use the explicit copy upgrade for a build 6 test volume. Keep the earlier
+  image and its untouched volume together for rollback.
 - On a configured image, choose **TeleOS updates → Check for updates**.
   Review the build, select **Install for next launch**, close games and
   quit to Boot. Reopen the console. **Use ISO version** restores the bundled

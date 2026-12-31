@@ -295,6 +295,7 @@ class Panel(Settings, Connections, UpdatePanel):
                 "unclean": "The last session did not close cleanly.",
                 "space": "There is too little free space.",
                 "version": "This volume needs a different preview.",
+                "copy": "Use build 6 or upgrade a copy of this volume.",
                 "identity": "The volume identity does not match.",
                 "binding": "The original library is unavailable.",
                 "layout": "The data layout is not recognized.",

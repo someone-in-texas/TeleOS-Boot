@@ -138,6 +138,25 @@ class Evidence(unittest.TestCase):
             self.assertEqual((path / "music-restored.png").read_text(), "new.png")
             self.assertEqual(run.report["observations"][-1]["musicLevel"], 3)
 
+    def test_copy_test_is_limited_to_the_reviewed_pair(self):
+        lock = read(evidence.LOCK)
+        current = dict(version="3.0.3", build=7, upstream=dict(universalBuild=101, universal=lock["universal"]),
+                       libraryBaseline=lock["libraryBaseline"])
+        previous = dict(version="3.0.2", build=6, bootRevision="53ed46262516e5343692666df0d6fea61b645753",
+                        upstream=dict(universalBuild=99, universal="d821cb12b5f4bb13f0a7a587eaf3234e30bbde24"),
+                        libraryBaseline=dict(universalBuild=98, universal="e75cb0478c695eb25700dbf858decf135e8e0505"))
+        with patch("vm.verify_iso"), patch("evidence.read", return_value=previous) as read_old:
+            self.assertEqual(evidence.copy_baseline(current, Path("old"), lock), 6)
+            with self.assertRaises(ValueError):
+                evidence.copy_baseline(dict(current, build=8), Path("old"), lock)
+            for change in (dict(bootRevision="altered"), dict(build=5), dict(libraryBaseline={}),
+                           dict(version="3.0.1"), dict(upstream=dict(universalBuild=99, universal="other"))):
+                read_old.return_value = dict(previous, **change)
+                with self.assertRaises(ValueError):
+                    evidence.copy_baseline(current, Path("old"), lock)
+        with self.assertRaises(ValueError):
+            evidence.suite(Path("new"), "library-copy")
+
     def test_upgrade_requires_same_upstream_and_strictly_older_build(self):
         current = dict(build=2, upstream={"universal": "commit"}, version="3.0.2")
         with patch("vm.verify_iso"), patch("evidence.read") as get:
@@ -163,6 +182,30 @@ class Evidence(unittest.TestCase):
             get.side_effect = [reviewed, dict(public, upstream=dict(public["upstream"], platform="different"))]
             with self.assertRaises(ValueError):
                 evidence.baseline(Path("now"), Path("old"))
+
+    def test_library_copy_suite_writes_only_synthetic_media(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            lock = read(evidence.LOCK)
+            write(path / "manifest.json", dict(build=lock["build"], upstream=dict(universalBuild=lock["universalBuild"])))
+            source = Path("build-six")
+            with patch("evidence.stage", return_value=path), patch("vm.verify_iso", return_value="hash"), \
+                    patch("evidence.test", return_value={"sha256": "hash"}) as run, \
+                    patch("shutil.which", return_value="ok"), patch("evidence.copy_baseline", return_value=6), \
+                    patch("media.create") as create, patch("media.snapshot") as copy, \
+                    patch("media.locked") as locked, patch("media.disk", return_value=path / "manifest.json"):
+                locked.return_value.__enter__.return_value = path, {}
+                evidence.suite(path, "library-copy", source)
+                original = create.call_args.args[0]
+                self.assertRegex(original, "^test-[a-f0-9]{12}-old$")
+                create.assert_called_once_with(original, baseline=6, build_six_fixture=True)
+                new = original[:-3] + "upgrade"
+                copy.assert_called_once_with(original, new, from_six=True)
+                self.assertEqual([call.args[:3] for call in run.call_args_list], [
+                    (source, "portable", original), (path, "uncopied", original), (path, "restore", new),
+                    (path, "restore", new), (source, "downgrade", new)])
+                result = read(path / "suite.json")
+                self.assertEqual(result["beforeCopy"], result["afterCopy"])
 
     def test_upgrade_and_damage_only_on_new_copies(self):
         with tempfile.TemporaryDirectory() as tmp:

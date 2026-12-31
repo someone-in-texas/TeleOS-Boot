@@ -30,7 +30,7 @@ def location(name):
     return path
 
 
-def create(name, fixtures=False, *, baseline=None, update=None):
+def create(name, fixtures=False, *, baseline=None, update=None, build_six_fixture=False):
     commit = source()
     private(VOLUMES)
     dest = location(name)
@@ -38,6 +38,9 @@ def create(name, fixtures=False, *, baseline=None, update=None):
     lock = read(LOCK)
     build = lock["build"] if baseline is None else baseline
     check(type(build) is int and 0 < build <= lock["build"], "unsupported test baseline")
+    if build_six_fixture:
+        check(not update and not fixtures and baseline == 6 and lock["build"] == 7 and
+              lock["libraryBaseline"]["universalBuild"] == 100, "unexpected library copy fixture")
     if update:
         check(not fixtures and baseline is None, "use a fresh data volume for an update")
         import console_update
@@ -53,7 +56,9 @@ def create(name, fixtures=False, *, baseline=None, update=None):
         if update:
             files["TeleOS-Boot.tbu"] = payload
         (path / "identity").write_text(identity)
-        library = lock["libraryBaseline"]["universalBuild"]
+        # The profile bootstrap and save reader are identical in 6 and 7.
+        # Build 6 itself will create the game data in this empty volume.
+        library = 98 if build_six_fixture else lock["libraryBaseline"]["universalBuild"]
         (path / "compatibility").write_text(f"{build} {library}\n")
         (path / "fixtures").write_text("yes")
         for key in ["identity", "compatibility"] + (["fixtures"] if fixtures else []):
@@ -67,11 +72,13 @@ def create(name, fixtures=False, *, baseline=None, update=None):
     return index(dest, identity, commit, fixtures)
 
 
-def index(folder, identity, revision, fixtures):
+def index(folder, identity, revision, fixtures, *, from_six=False):
     info = {"format": 1, "id": identity, "revision": revision, "fixtures": fixtures,
             "sentinels": {name: sha(disk(folder, name)) for name in SENTINELS}}
     for key in SIZES if fixtures else (*SENTINELS, "data"):
         disk(folder, key).chmod(0o600)
+    if from_six:
+        info["fromBuild6"] = copy_request(folder, identity, disk(folder, "data"))
     write(folder / "volume.json", info)
     return {"volume": folder.name, "fixtures": fixtures, "dataMiB": SIZES["data"]}
 
@@ -105,7 +112,17 @@ def locked(name):
         yield folder, info
 
 
-def snapshot(name, copy):
+def copy_request(folder, identity, data):
+    # The first write changes the digest. A normal snapshot, a second
+    # volume name or a different disk never inherits this request.
+    return {"name": folder.name, "id": identity, "before": sha(data)}
+
+
+def snapshot(name, copy, *, from_six=False):
+    if from_six:
+        lock = read(LOCK)
+        check((lock["version"], lock["build"], lock["libraryBaseline"]["universalBuild"]) ==
+              ("3.0.3", 7, 100), "use the reviewed 3.0.3 copy tool")
     with locked(name) as (folder, info):
         dest = location(copy)
         dest.mkdir(mode=0o700)
@@ -114,7 +131,10 @@ def snapshot(name, copy):
             target = dest / original.name
             shutil.copyfile(original, target)
             check(sha(original) == sha(target), "snapshot copy mismatch")
-        return index(dest, info["id"], info["revision"], False)
+        result = index(dest, info["id"], info["revision"], False, from_six=from_six)
+        if from_six:
+            result["nextBoot"] = "Use the new copy with build 7. Keep the original with build 6."
+        return result
 
 
 def attach(folder, info, work, portable=False, fault=None, *, recovery=False):
@@ -136,6 +156,9 @@ def attach(folder, info, work, portable=False, fault=None, *, recovery=False):
     if fault == "missing":
         return flags, protected
     original = disk(folder, "recovery" if recovery else fault if fault in SIZES else "data")
+    if (not fault and not recovery and "fromBuild6" in info and
+            info["fromBuild6"] == copy_request(folder, identity, original)):
+        flags.extend(["-fw_cfg", f"name=opt/teleos/copy-6-to-7,string={identity}"])
     if recovery:
         # A successful filesystem mount may update an ext4 journal. Always
         # start with a fresh copy of the intentionally unwritable library.

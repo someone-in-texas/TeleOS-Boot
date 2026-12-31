@@ -41,6 +41,7 @@ The console library and the separate Progress-v1 catalog both matter.
 | Trusted installs and game updates | SHOP and UPD checks | Native helper with synthetic listings, then physical input |
 | [Console activation and recovery](updates.md) | Boot-specific | Signed update and three UEFI boots on synthetic storage |
 | Try, portable recovery and exchange | Save checks S02–S05 and S07–S10 | Disposable writable disks, two cold boots |
+| Portable copy from build 6 | Explicit 6/98 to 7/100 transition | Earlier save, protected original, two cold boots of the copy, old reader refusal |
 | Hardware and desktop parity | Independent upstream gates | No credit from Boot |
 
 Windows and Linux x64 and ARM64, voluntary Mac development and the native
