@@ -1,5 +1,8 @@
 import io
+import json
+import os
 from pathlib import Path
+import socket
 import sys
 import tarfile
 import tempfile
@@ -11,6 +14,28 @@ import machine
 
 
 class GuestInputs(unittest.TestCase):
+    def test_monitor_and_pad_sockets_work_inside_a_deep_checkout(self):
+        original = Path.cwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / ("guest-" * 20)
+            run = checkout / ".local/runs/console"
+            run.mkdir(parents=True)
+            try:
+                os.chdir(checkout)
+                for name in ("qmp", "pad"):
+                    path = run.resolve() / name
+                    self.assertGreater(len(os.fsencode(path)), 108)
+                    short = machine.socket_path(path)
+                    self.assertEqual(Path(short).resolve(), path)
+                    with socket.socket(socket.AF_UNIX) as server, socket.socket(socket.AF_UNIX) as client:
+                        server.bind(short)
+                        server.listen(1)
+                        client.connect(short)
+                        server.accept()[0].close()
+                self.assertEqual(machine.socket_path("/short/qmp"), "/short/qmp")
+            finally:
+                os.chdir(original)
+
     def test_handoff_removes_host_ownership_and_rejects_links(self):
         item = tarfile.TarInfo("example")
         item.uname, item.uid = "somebody", 501
@@ -53,12 +78,46 @@ class GuestInputs(unittest.TestCase):
                 path.write_text(variant)
                 digest = candidate.sha(path)
                 helper = digest if variant != "keyboard" else "none"
-                lines.append(f"RESULT {variant} {digest} {digest} {helper} passed")
+                lines.append(f"RESULT {variant} {digest} {digest} {helper} {'a' * 64} passed")
             (folder / "summary").write_text("\n".join(lines))
             self.assertEqual(len(candidate.index_packages(folder)), 3)
+            for channel in ("none", "b" * 64, "-"):
+                (folder / "summary").write_text("\n".join([lines[0].replace("a" * 64, channel), *lines[1:]]))
+                with self.assertRaises(ValueError):
+                    candidate.index_packages(folder)
+            (folder / "summary").write_text("\n".join(lines))
             (folder / "devices.tar.gz").write_text("virtual")
             with self.assertRaisesRegex(ValueError, "archive mismatch"):
                 candidate.index_packages(folder)
+
+    def test_channel_is_the_reviewed_amd64_build_for_this_source(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "native/channels.c"
+            source.parent.mkdir()
+            source.write_bytes(b"source")
+            binary = root / "resources/host/channel/teleos-channel"
+            binary.parent.mkdir(parents=True)
+            meta = binary.with_name("helper.json")
+            for arch in (b"\xb7\x00", b"\x3e\x00"):
+                binary.write_bytes(b"\x7fELF\x02\x01" + b"\0" * 12 + arch)
+                meta.write_text(json.dumps(dict(format=1, target="linux-x64", source=candidate.sha(source),
+                                                binary=candidate.sha(binary))))
+                digest = candidate.sha(meta)
+                record = {"services": {"channel": digest}}
+                if arch != b"\x3e\x00":
+                    with self.assertRaisesRegex(ValueError, "amd64"):
+                        candidate.verify_channel(root, root, record, digest)
+            candidate.verify_channel(root, root, record, digest)
+            with self.assertRaisesRegex(ValueError, "helper drift"):
+                candidate.verify_channel(root, root, {}, digest)
+            source.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "helper drift"):
+                candidate.verify_channel(root, root, record, digest)
+            source.write_bytes(b"source")
+            binary.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "helper drift"):
+                candidate.verify_channel(root, root, record, digest)
 
     def test_no_shared_disks_or_network_in_builder(self):
         args = (Path(machine.__file__)).read_text()

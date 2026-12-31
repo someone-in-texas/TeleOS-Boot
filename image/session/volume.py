@@ -87,7 +87,10 @@ def small(path, uid):
 
 
 def compatibility(record):
-    return record["build"], record["upstream"]["universalBuild"]
+    baseline = record.get("libraryBaseline")
+    require(isinstance(baseline, dict) and type(baseline.get("universalBuild")) is int and
+            0 < baseline["universalBuild"] <= record["upstream"]["universalBuild"], "version")
+    return record["build"], baseline["universalBuild"]
 
 
 def layout(root, identity, record):
@@ -177,7 +180,7 @@ def prepare():
         if os.path.ismount(LIBRARY):
             command("umount", LIBRARY)
         require(not os.path.ismount(LIBRARY))
-        for folder in (LIBRARY / "config", LIBRARY / "data"):
+        for folder in (LIBRARY / "config", LIBRARY / "data", LIBRARY / "Transfers"):
             folder.mkdir(mode=0o700)
             os.chown(folder, 1000, 1000)
         os.chown(LIBRARY, 1000, 1000)

@@ -31,7 +31,7 @@ for generator in systemd-gpt-auto-generator systemd-hibernate-resume-generator s
 done
 ln -sf /lib/systemd/system/multi-user.target /etc/systemd/system/default.target
 ln -sf /etc/systemd/system/teleos.service /etc/systemd/system/multi-user.target.wants/teleos.service
-for tool in xprop xdotool xrandr wmctrl loginctl pactl bluetoothctl nmcli dumpe2fs e2fsck blkid udevadm unshare startx dbus-update-activation-environment; do
+for tool in openssl xprop xdotool xrandr wmctrl loginctl pactl bluetoothctl nmcli dumpe2fs e2fsck blkid udevadm unshare startx dbus-update-activation-environment; do
     command -v "$tool" >/dev/null || { echo "Missing command $tool"; exit 1; }
 done
 for tool in sudo sshd udisksctl mdadm lvm; do

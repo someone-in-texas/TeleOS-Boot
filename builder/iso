@@ -21,7 +21,7 @@ mkdir -p root/usr/lib/teleos root/etc/teleos root/usr/share/doc/teleos-boot
 install -m 0644 image/system/*.service root/etc/systemd/system/
 install -m 0644 image/system/rc.xml root/etc/teleos/
 install -m 0644 image/session/*.py root/usr/lib/teleos/
-install -m 0755 image/session/session image/session/storage root/usr/lib/teleos/
+install -m 0755 image/session/session image/session/storage image/session/system-settings root/usr/lib/teleos/
 install -m 0644 LICENSE NOTICE record.json packages.tsv root/usr/share/doc/teleos-boot/
 echo teleos >root/etc/hostname
 printf '127.0.0.1 localhost\n127.0.1.1 teleos\n::1 localhost\n' >root/etc/hosts

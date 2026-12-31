@@ -1,6 +1,7 @@
 """Separate direct-kernel input test. Never change, start or instrument a player ISO."""
 import lzma
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -10,9 +11,12 @@ import time
 
 import candidate
 from inputs import ROOT, LOCAL, check, read, sha, resolve, private
-from machine import SEED, common, seed, extract_deb, public
+from machine import SEED, common, seed, extract_deb, public, socket_path
 
 FIXTURES = ROOT / "tests/controller"
+# The high-contrast selected button can disappear during whole-screen OCR.
+# Identify the settings-only panel by its title and unique Return action.
+DEVICE_MENU = r"system settings.*teleos updates.*return to teleos"
 
 
 def prepare(folder, scratch):
@@ -71,8 +75,8 @@ def simulate(runner, folder):
         try:
             runner.start(args(scratch), {})
             with socket.socket(socket.AF_UNIX) as client:
-                client.settimeout(240)
-                client.connect(str(runner.work / "pad"))
+                client.settimeout(360)
+                client.connect(socket_path(runner.work / "pad"))
                 with client.makefile("rb") as replies:
                     check(replies.readline(8) == b"ready\n", "controller fixture failed to start")
                     client.settimeout(15)
@@ -89,10 +93,45 @@ def simulate(runner, folder):
             runner.finish()
 
 
+def settings_and_shop(run, press):
+    # Navigate from Home and back entirely on the simulated pad. The built-in
+    # shop is browsable with the guest network disconnected. Never approve a
+    # remote request in this test. Native install tests use synthetic listings.
+    press("d", "r", "r", "r", "r", "a")
+    run.expect("pad-settings", "home music.*menu sounds")
+    press(*"ddddddddra")
+    run.expect("pad-device-menu", DEVICE_MENU, 90, alternate=True)
+    press("d", "d", "d", "d", "a")
+    run.expect("pad-version", r"iso console.*running", alternate=True)
+    press("b", "b")
+    run.expect("pad-system-return", r"game runtime|about teleos universal", alternate=True)
+    time.sleep(1)
+    press("b", "b", "b")
+    run.expect("pad-home", r"comet\s*r[auo]n.*add game.*(windowed|power.*details)")
+    press("r", "a")
+    run.expect("pad-shop", r"teleos\s*game gallery|enter shop", 90, alternate=True)
+    press("a")
+    run.expect("pad-shelf", "soccer breaker|lantern isles", alternate=True)
+    press("r", "r", "r", "r", "a")
+    run.expect("pad-listing", "sustain.*(check preview|trusted game|install)", alternate=True)
+    press("a")
+    run.expect("pad-review", "check this preview.*(sustain|game repository name|one check only)", 90, alternate=True)
+    press("b")
+    run.expect("pad-cancel", r"sustain.*unchecked repository.*check preview", 90, alternate=True)
+    press("b", "b", "b", "b")
+    # Returning from Discover may restore focus to its Add Game tile.
+    # Read the selected title before choosing a direction on the shelf.
+    home = run.expect("pad-shelf-return", r"(comet\s*r[auo]n|add game).*add game.*power.*(details|discover)",
+                      alternate=True)
+    if re.search("add game.*add game", home, re.I):
+        press("l")
+    run.expect("pad-back", r"comet\s*r[auo]n.*add game.*(windowed|power.*details)", alternate=True)
+
+
 def play(run, press):
     # Short taps in the panel. Hold A, Start and Home while the game is active.
     press("+")
-    run.expect("welcome", "ready to play|play offline with", 200)
+    run.expect("welcome", "ready to play|play offline with", 300)
     time.sleep(.8)
     press("d", "a")
     run.expect("permission", "allow gamepads|request rumble")
@@ -106,12 +145,13 @@ def play(run, press):
     run.expect("permission-again", "allow gamepads|request rumble")
     press("d", "a")
     run.expect("launch", "starting with gamepads")
-    run.expect("home", r"comet\s*(?:run|ran).*add game.*windowed", 200)
+    run.expect("home", r"comet\s*(?:run|ran).*add game.*windowed", 300)
     time.sleep(3)
     press("r")
     run.expect("moved", "add game.*add game")
     press("l")
     run.expect("returned", r"comet\s*(?:run|ran).*add game.*(windowed|power.*details)")
+    settings_and_shop(run, press)
     press("a")
     run.expect("campaign", "campaign.*(endless|quick race)|daily run.*quick race", 90)
     time.sleep(5.5)

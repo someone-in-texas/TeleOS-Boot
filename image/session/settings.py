@@ -8,15 +8,18 @@ from devices import apply, caption, connected, restore
 class Settings:
     def settings(self):
         self.cleanup()
-        self.show("System settings", "Changes apply to this session. You can play offline without setup.",
+        self.show("System settings", "You can play offline without setup. Device settings last for this session.",
                   [("Network", self.network), ("Bluetooth", self.bluetooth),
-                   ("Display", self.display), ("Sound", self.sound), ("Go back", self.home)])
+                   ("Display", self.display), ("Sound", self.sound),
+                   ("TeleOS updates", self.console_updates),
+                   ("Return to TeleOS" if self.page == "settings" else "Go back", self.home)])
 
     def unavailable(self):
         self.cleanup()
         self.show("Setup unavailable", "The system could not finish that request. Check the device or "
                   "radio switch, then try again. You can still play offline.",
-                  [("System settings", self.settings), ("Return to Boot", self.home)], self.settings)
+                  [("System settings", self.settings),
+                   ("Return to TeleOS" if self.page == "settings" else "Return to Boot", self.home)], self.settings)
 
     def display(self):
         outputs = connected()

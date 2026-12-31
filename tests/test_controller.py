@@ -53,8 +53,23 @@ class ControllerGuest(unittest.TestCase):
     def test_consent_reconnection_and_keyboard_editing(self):
         with patch("controller.time.sleep"):
             run, presses = Mock(), []
+            run.expect.return_value = "Comet Run Add Game Power Details"
             controller.play(run, lambda *keys: presses.extend(keys))
             self.assertEqual("".join(presses[:6]), "+da-+b")
             self.assertIn("SHAA", "".join(presses))
             run.keys.assert_any_call("i", "v", "x", "backspace", "y")
             run.wait_poweroff.assert_called_once()
+
+    def test_pad_visits_system_panel_and_cancels_trusted_review_without_keyboard(self):
+        for title, action, move in (("Comet Run", "Details", ""), ("Add Game", "Discover", "l")):
+            with self.subTest(title=title), patch("controller.time.sleep"):
+                run, presses = Mock(), []
+                run.expect.return_value = f"{title} Add Game Power {action}"
+                controller.settings_and_shop(run, lambda *keys: presses.extend(keys))
+                run.keys.assert_not_called()
+                steps = [call.args[0] for call in run.expect.call_args_list]
+                self.assertIn("pad-version", steps)
+                self.assertIn("pad-listing", steps)
+                self.assertLess(steps.index("pad-review"), steps.index("pad-cancel"))
+                self.assertEqual(steps[-2:], ["pad-shelf-return", "pad-back"])
+                self.assertTrue("".join(presses).endswith("abbbbb" + move))

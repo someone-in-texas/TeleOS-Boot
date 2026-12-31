@@ -15,7 +15,7 @@ mkdir -p usr/lib/teleos etc/teleos usr/share/doc/teleos-boot
 install -m 0644 image/system/*.service etc/systemd/system/
 install -m 0644 image/system/rc.xml etc/teleos/
 install -m 0644 image/session/*.py usr/lib/teleos/
-install -m 0755 image/session/session image/session/storage usr/lib/teleos/
+install -m 0755 image/session/session image/session/storage image/session/system-settings usr/lib/teleos/
 install -m 0644 record.json usr/share/doc/teleos-boot/
 echo teleos >etc/hostname
 printf '127.0.0.1 localhost\n127.0.1.1 teleos\n::1 localhost\n' >etc/hosts

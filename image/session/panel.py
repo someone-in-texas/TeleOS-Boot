@@ -1,4 +1,4 @@
-"""An unprivileged Boot panel, available before and after Universal."""
+"""The Boot launcher and the settings-only window opened from Home."""
 import os
 from pathlib import Path
 import sys
@@ -17,6 +17,7 @@ from diagnostics import summary
 from keypad import edit, move, rows
 from navigation import Pads
 from settings import Settings
+from update_panel import UpdatePanel
 from connections import Connections
 
 ART = APP / "resources/presentation/Resources"
@@ -34,7 +35,7 @@ def label(text, name=""):
     return view
 
 
-class Panel(Settings, Connections):
+class Panel(Settings, Connections, UpdatePanel):
     def __init__(self, page):
         self.page = page
         self.choice = None
@@ -72,8 +73,14 @@ class Panel(Settings, Connections):
         self.resize()
         self.screen.connect("size-changed", self.resize)
         self.pads = Pads(self.navigate, self.disconnected)
-        self.home()
+        if self.page == "settings":
+            self.window.set_keep_above(True)
+            self.settings()
+        else:
+            self.home()
         self.window.show_all()
+        if self.page == "settings":
+            self.window.present()
         GLib.timeout_add(40, self.pads.poll)
         GLib.timeout_add_seconds(2, self.hotplug)
         if not self.touched:
@@ -185,7 +192,7 @@ class Panel(Settings, Connections):
             self.select(self.back)
 
     def finish(self, code):
-        if self.choice is not None:
+        if self.page == "settings" or self.choice is not None:
             return
         self.choice = code
         self.touched = True
@@ -272,6 +279,14 @@ class Panel(Settings, Connections):
         self.show(title, detail, part + [("Go back", back)], back)
 
     def home(self):
+        if self.page == "settings":
+            self.pads.close()
+            self.cleanup()
+            if self.bus:
+                self.bus.close()
+            self.choice = 0
+            Gtk.main_quit()
+            return
         if self.page == "welcome" and self.mode.startswith("refused"):
             reason = {
                 "missing": "The selected volume is missing.",

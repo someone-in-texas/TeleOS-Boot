@@ -75,10 +75,12 @@ def parse(output, variant, upstream):
     fields = json.loads(line[len(prefix):])
     check(fields["id"] == upstream["starter"]["id"] and fields["runtime"]["arch"] == "x64"
           and fields["runtime"]["electron"] == upstream["electron"]
-          and all(fields[key] is True for key in ("home", "liveFlight", "resume", "isolated", "saveData")),
+          and all(fields.get(key) is True for key in ("home", "liveFlight", "resume", "isolated", "saveData",
+                                                       "channelMarkers", "pinnedGame", "pinnedUpdates")),
           "unexpected smoke result")
     if variant == "virtual":
-        check("VIRTUAL HELPER PASSED" in output and fields["virtualControllers"] is True,
+        check("VIRTUAL HELPER PASSED" in output and fields["virtualControllers"] is True and
+              fields.get("padInstalls") is True,
               "missing virtual helper result")
     return fields
 

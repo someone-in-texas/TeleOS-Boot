@@ -1,9 +1,11 @@
 # Working on TeleOS Boot
 
-Boot owns a live Linux session around the unmodified, pinned Universal preview.
+Boot owns a live Linux session around a pinned Universal preview.
 Keep Boot changes in this repository. Confirm the root, both origin URLs,
 branch, status and staged paths. Preserve other work and contributor settings.
-Use verified public commits and the Platform revision selected by Universal.
+Use verified public inputs and the Platform revision selected by Universal.
+Review the pinned Universal integration and Portable library baseline separately.
+Never push a source bundle, development pin or test update.
 Read the upstream agreements. Never change a desktop version, feed, pin or
 player installation during Boot work.
 

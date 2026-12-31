@@ -8,6 +8,16 @@ is needed.
 
 ## First build
 
+Clone [TeleOS Boot](https://github.com/someone-in-texas/TeleOS-Boot)
+into a new directory. This release is source-only. A downloadable ISO
+is planned for an upcoming release. The [lock](../sources.lock.json)
+selects a specific public commit from Universal’s
+[boot-integration branch](https://github.com/someone-in-texas/TeleOS-Universal/tree/boot-integration),
+its Portable library baseline and the Boot build. Universal selects the
+Platform revision. Fetch verifies the committed files in separate checkouts.
+Keep personal checkouts, developer settings and existing installations out of
+the build.
+
 Use Git, curl, Python 3.9+, Node.js 24, cpio, QEMU system x86-64 with
 q35, virtio graphics and PNG support, plus Tesseract 5 with English data. Allow
 about 1.2 GiB of downloads plus sources, 12 GiB free for a build and
@@ -31,8 +41,9 @@ python3 boot.py boot --check
 python3 boot.py boot
 ```
 
-Doctor is read-only. Fetch obtains the pinned public sources and archives
-under `.local/`. Retain the verified cache. Verification and builds run offline.
+Doctor is read-only. Missing downloads are normal before the first fetch.
+Fetch obtains the pinned public inputs under `.local/`. Retain the verified
+cache. Verification and builds run offline.
 Use `fetch --sources-only` with `verify --sources-only` to skip archives, or
 `verify --quick` on edits with sources and runtimes cached. Full verification
 also checks Debian inputs and runs Platform verify and release. Its approval
@@ -61,7 +72,9 @@ Repeat it separately with `python3 boot.py smoke --translated`.
   The player uses its normal clock.
 - Package Universal as an ordinary user. Verify each archive before extraction
   and the inventory before and after hidden smoke. Exercise the native virtual
-  helper separately. Only keyboard or devices packages can enter an image.
+  helper separately. Check the native channel helper and the reviewed game
+  install and update flow using synthetic sources. Only keyboard or devices
+  packages can enter an image.
 - Bootstrap Debian with mmdebstrap, check dependencies and collect notices.
   Fontconfig checks the installed fonts for navigation symbols and
   full-width punctuation. Droid Sans Fallback complements Noto Sans.
@@ -95,7 +108,7 @@ the original Boot revision. It never overwrites the first build.
 | --- | --- |
 | `TeleOS-Boot-DP1-amd64.iso` and `TeleOS-Boot-DP1-amd64.iso.sha256` | Final byte count in the manifest and complete separate SHA-256 sidecar |
 | `manifest.json` and `record.json` | Inputs, revisions, versions, architecture, selected package and hashes. The embedded record excludes final output hashes |
-| `packages.tsv`, `builder.tsv`, `licenses.txt` | Target packages, disposable builder packages and collected terms |
+| `packages.tsv`, `builder.tsv`, `licenses.txt` | Target packages, disposable builder packages and collected terms, including the Boot license and notice |
 | `packages/previews.json`, `build.json` | Per-variant archive and inventory hashes, hidden Linux checks and stage results |
 | `files.sha256` and `components.sha256` | Installed regular file contents and individual kernel, splash, initramfs, loader, firmware partition and SquashFS hashes |
 | `comparison.json` in the second build | ISO equality plus changed files, components, sidecars and package fields |
@@ -122,11 +135,13 @@ console debug port, renderer hooks, network, physical devices or player data.
 | `devices` | Explicit gamepad and rumble permission on the devices image, then keyboard play without a pad |
 | `controller` | Synthetic gamepad disconnect, reconnect, consent, mixed keyboard input, gameplay, Home, Resume and power in a separate Linux test guest |
 | `panel` | Cancellation, missing radios, timed display revert, simulated audio input presence, output selection, hotplug, fallback and return to Home after setup |
+| `operator` | Open settings inside Home, check the radio and console update pages, save a windowed choice and restore full screen |
 | `restart` | Confirmed guest reset, second welcome and shutdown |
 | `storage` | Fresh and restored sessions with writable test disks and a deliberately interrupted copy |
 | `faults` | Denied library, retry and diagnostics, plus refusal of eight invalid test volumes |
 | `upgrade` | Save with the earlier build, restore on a copy with the newer build and try the older image against that copy |
-| `full` | All of the above on a devices build, with upgrade when supplied |
+| `updates` | [Signed console trial](updates.md) on a fresh VM library with `--update FILE`, check the running build and original pilot across three boots |
+| `full` | All of the above on a devices build, with image and console upgrades when their inputs are supplied |
 
 The controller simulation requires a complete devices build and its clean
 Boot revision. A direct-kernel guest assembles a RAM-only test system
@@ -164,15 +179,18 @@ A keyboard stays available. Universal owns controller ordering, profiles,
 reserved Home and Menu+View, and game vibration.
 
 Boot uses a static splash. In Universal choose **Settings → Accessibility →
-Reduce motion**. F11 switches window mode. Trusted file reviews and
-installs still require a normal window and a keyboard or pointer. Quit
+Reduce motion**. F11 switches window mode. New Boot libraries start full
+screen. Existing choices under **Settings → Display** take precedence.
+Keyboard and pointer package reviews still require a normal window. Quit
 with Ctrl+Q to return to the panel before shutdown or restart. Sleep
 is unavailable. See the [playtest](../README.md#play).
 
 The active unprivileged X11 session uses Openbox and the normal OS
 policies for setup. Boot exposes
-no system operations to cartridges. Under **System settings** before
-launch or after a clean quit, use the following pages.
+no system operations to cartridges. Open **System settings** before
+launch, after a clean quit or under **Settings → System** on Home. When
+opened inside the console, Back returns to the same menu and power actions
+stay at Boot. Device credentials stay outside the application.
 
 - **Network** shows wired status. Scan for open or supported personal
   Wi-Fi, use masked typing or the on-screen keyboard, cancel, retry,
@@ -186,6 +204,8 @@ launch or after a clean quit, use the following pages.
 - **Sound** controls PipeWire outputs, HDMI profiles, volume and mute.
   Input presence is enumerated without capture. Bluetooth output alone
   gives no evidence of microphone support.
+- **TeleOS updates** shows the ISO and selected build. Review a compatible
+  signed update or select the ISO again. See [updates and recovery](updates.md).
 
 **Session details** shows storage, swap, last window state and a short
 failure category. After a failure choose **Retry with keyboard** or
@@ -234,7 +254,7 @@ Bluetooth pairings and the rest of the home directory are temporary.
 | --- | --- |
 | `config/TeleOS Universal Preview/console-v1` | `state.json`, `games/`, `MyCartridges/`, `MyControllers/`, `MyPhotos/` and `MyShops/` |
 | `data/TeleOS Universal/Progress-v1/<binding>/progress.sqlite` | Separate Universal Saves catalog under XDG_DATA_HOME |
-| `Transfers/` | User-selected export and import files |
+| `Transfers/` | User-selected exports and imports, optional signed updates and a separate selection per base inventory |
 
 Moving only game files loses the original library binding. Use a powered-off
 snapshot for an upgrade. For transfers follow [Universal's save guide](https://github.com/someone-in-texas/TeleOS-Universal/blob/e75cb0478c695eb25700dbf858decf135e8e0505/docs/save-data.md).
@@ -254,6 +274,15 @@ its contract. Review source changes, notices, controller helpers, storage
 and any migration rules before executing a new revision. Change
 `sources.lock.json` deliberately in a dedicated commit. Update the matching
 version, Universal build and Boot build. Never select a second Platform pin.
+
+The `libraryBaseline` identifies the Universal revision that established
+the Portable data format. Build 6 runs Universal 99 and keeps the library
+marker at 98. Verification compares protected storage, saves, package,
+runtime and contract files with that public baseline. Review compatibility
+separately when changing source pins. A new console build alone is no reason
+to change the marker. If those files change, stop and review migration and
+recovery before accepting a new baseline. Test upgrades on a snapshot.
+
 Review the [evidence mapping](decision.md), run full verification, build and
 boot fresh images, and compare a clean rebuild. Changes to desktop products
 have their own gates. Boot tests grant no upstream release credit.
@@ -285,6 +314,8 @@ The optional build requires existing KVM access and working space. It
 installs only runner prerequisites before checkout, runs the project as
 a regular user, checks the image and requires passing Linux package checks.
 Only the explicit keep-ISO choice stages the allowlisted outputs for one
-day. No logs, test disks or caches are uploaded. Validate locally with
+day. Treat those files and job logs as public. This developer preview
+ships as source, so leave that option off. No test disks or caches are
+uploaded. Validate locally with
 `actionlint .github/workflows/manual.yml` and the Boot tests. A local
 validation gives no evidence of runner capacity, cost or remote success.

@@ -1,5 +1,6 @@
 """Tests for the test harness. Never launch a guest or touch operator disks here."""
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -11,6 +12,59 @@ from inputs import read, write
 
 
 class Evidence(unittest.TestCase):
+    def test_next_launch_requires_the_running_and_selected_versions(self):
+        staged = re.compile(evidence.next_launch_pattern(99, 100), re.I)
+        reset = re.compile(evidence.next_launch_pattern(100), re.I)
+        base = "Running 3.0.2 · build 99 Next start "
+        updated = "Running 3.0.2 · build 100 Next start "
+        self.assertRegex(base + "3.0.2 · build 100", staged)
+        self.assertRegex(updated + "ISO version", reset)
+        self.assertNotRegex(base + "3.0.2 · build 1000 Use ISO version", staged)
+        self.assertNotRegex(updated + "3.0.2 · build 100", staged)
+        self.assertNotRegex(base + "ISO version Use downloaded version", reset)
+        self.assertNotRegex(updated + "3.0.2 · build 100 Use ISO version", reset)
+
+    def test_confirmation_text_must_match_on_one_capture(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("evidence.time.sleep"):
+            path = Path(tmp)
+            run = evidence.Run(path, {"observations": []}, 10)
+            run.proc, run.mon = Mock(), Mock()
+            run.proc.poll.return_value = None
+            frame = path / "latest.png"
+            frame.write_bytes(b"one")
+            run.mon.screen.return_value = frame
+            prompt = "Check this preview? One check only."
+            with patch("evidence.ocr", side_effect=["Check this preview?", "One check only.", prompt]) as ocr:
+                result = run.expect("review", "check this preview.*one check only", alternate=True)
+            self.assertEqual(result, prompt)
+            ocr.assert_called_with(frame, "-c", "thresholding_method=1", psm=6)
+            run.mon.screen.assert_called_once()
+            self.assertEqual((path / "review.png").read_bytes(), b"one")
+
+    def test_console_update_suite_reuses_only_its_new_synthetic_volume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            lock = read(evidence.LOCK)
+            write(path / "manifest.json", dict(build=lock["build"], variant="devices",
+                  upstream={"universalBuild": lock["universalBuild"]}))
+            reviewed = {"iso": 99, "update": 100}
+            with patch("evidence.stage", return_value=path), patch("vm.verify_iso", return_value="hash"), \
+                    patch("evidence.test", return_value={"sha256": "hash"}) as run, \
+                    patch("shutil.which", return_value="ok"), patch("media.create") as create, \
+                    patch("console_update.verify_file", return_value=reviewed) as verify:
+                with self.assertRaises(ValueError):
+                    evidence.suite(path, "updates")
+                with self.assertRaises(ValueError):
+                    evidence.suite(path, "console", update="signed")
+                evidence.suite(path, "updates", update="signed")
+                verify.assert_called_once_with(path, "signed")
+                disk = create.call_args.args[0]
+                self.assertRegex(disk, "^test-[a-f0-9]{12}-console$")
+                self.assertEqual([item.args[1] for item in run.call_args_list], list(evidence.UPDATE_CASES))
+                for item in run.call_args_list:
+                    self.assertEqual(item.args[2], disk)
+                    self.assertEqual(item.kwargs["update"], reviewed)
+
     def test_home_can_resume_with_an_unconfirmed_checkpoint(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
@@ -96,6 +150,19 @@ class Evidence(unittest.TestCase):
                     evidence.baseline(Path("now"), Path("old"))
             get.side_effect = [current, dict(current, build=1)]
             self.assertEqual(evidence.baseline(Path("now"), Path("old")), 1)
+            reviewed = dict(current, libraryBaseline=dict(universal="public", universalBuild=98))
+            public = dict(current, build=1, upstream=dict(universal="public", universalBuild=98))
+            get.side_effect = [reviewed, public]
+            self.assertEqual(evidence.baseline(Path("now"), Path("old")), 1)
+            get.side_effect = [reviewed, dict(reviewed, build=1)]
+            self.assertEqual(evidence.baseline(Path("now"), Path("old")), 1)
+            wrong = dict(reviewed["libraryBaseline"], universalBuild=97)
+            get.side_effect = [reviewed, dict(reviewed, build=1, libraryBaseline=wrong)]
+            with self.assertRaisesRegex(ValueError, "library baseline"):
+                evidence.baseline(Path("now"), Path("old"))
+            get.side_effect = [reviewed, dict(public, upstream=dict(public["upstream"], platform="different"))]
+            with self.assertRaises(ValueError):
+                evidence.baseline(Path("now"), Path("old"))
 
     def test_upgrade_and_damage_only_on_new_copies(self):
         with tempfile.TemporaryDirectory() as tmp:

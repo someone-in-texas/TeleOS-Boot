@@ -1,5 +1,6 @@
 """Orchestrate disposable stages and bind records to the exact player image."""
 import datetime as dt
+from contextlib import contextmanager
 import hashlib
 from pathlib import Path
 import re
@@ -53,22 +54,38 @@ def archive(app, dest):
 def index_packages(directory):
     variants = {}
     for line in (directory / "summary").read_text().splitlines():
-        tag, name, digest, inventory, helper, result = line.split()
+        tag, name, digest, inventory, helper, channel, result = line.split()
         check(tag == "RESULT" and name in ("keyboard", "devices", "virtual") and name not in variants,
               "unexpected preview selection")
-        check(DIGEST.fullmatch(digest) and DIGEST.fullmatch(inventory) and
+        check(DIGEST.fullmatch(digest) and DIGEST.fullmatch(inventory) and DIGEST.fullmatch(channel) and
               ((name == "keyboard" and helper == "none") or
                (name != "keyboard" and DIGEST.fullmatch(helper))) and result in ("passed", "failed"),
               "invalid preview result")
         path = directory / (name + ".tar.gz")
         check(path.resolve() == path and path.is_file() and sha(path) == digest, "archive mismatch")
         variants[name] = dict(archiveSha256=digest, inventorySha256=inventory, helper=helper,
-                              smoke=result, execution="Linux amd64, Xvfb")
+                              channelHelper=channel, smoke=result, execution="Linux amd64, Xvfb")
     check(set(variants) == {"keyboard", "devices", "virtual"}, "incomplete variant checks")
+    check(len({item["channelHelper"] for item in variants.values()}) == 1, "different channel builds")
     return variants
 
 
-def verify_preview(app, path, variant, record):
+def verify_channel(app, folder, manifest, digest):
+    service = folder / "resources/host/channel"
+    metadata = service / "helper.json"
+    binary = service / "teleos-channel"
+    check(DIGEST.fullmatch(digest) and manifest.get("services") == {"channel": digest} and
+          sha(metadata) == digest and read(metadata) == {
+              "format": 1, "target": "linux-x64", "source": sha(app / "native/channels.c"),
+              "binary": sha(binary)}, "channel helper drift")
+    with binary.open("rb") as stream:
+        header = stream.read(20)
+    check(header.startswith(b"\x7fELF\x02\x01") and header[18:20] == b"\x3e\x00",
+          "expected an amd64 channel helper")
+
+
+@contextmanager
+def checked_preview(app, path, variant, record):
     check(not path.is_symlink() and path.is_file() and sha(path) == record["archiveSha256"],
           "wrong preview archive")
     with tempfile.TemporaryDirectory(dir=private(LOCAL / "tmp")) as temp:
@@ -93,6 +110,7 @@ def verify_preview(app, path, variant, record):
               "package metadata mismatch")
         check(manifest.get("controller", {}).get("mode", "keyboard") == variant,
               "wrong controller variant")
+        verify_channel(app, folder, manifest, record["channelHelper"])
         for name in ("LICENSE", "LICENSES.chromium.html", "resources/app/NOTICE",
                      "resources/presentation/NOTICE", "resources/presentation/LICENSE",
                      "resources/resources/Starter/CometRun/NOTICE", "resources/NOTICES.txt"):
@@ -101,11 +119,17 @@ def verify_preview(app, path, variant, record):
             check(sha(folder / "resources/host/pads/helper.json") == record["helper"] and
                   sha(folder / "resources/host/pads/LICENSE.txt") ==
                   read(app / "reference/sdl.json")["licenseSha256"], "helper drift")
+        yield folder
 
 
-def package(dest):
+def verify_preview(app, path, variant, record):
+    with checked_preview(app, path, variant, record):
+        pass
+
+
+def package(dest, proposed=None):
     commit = source()
-    app, _, info = resolve()
+    app, _, info = resolve(proposed=proposed)
     with tempfile.TemporaryDirectory(dir=private(LOCAL / "tmp")) as tmp:
         files = mirror()
         files.update({p.name: p for p in runtimes(app)})
@@ -150,7 +174,7 @@ def builder_info():
     }
 
 
-def image(dest, base_dir, previews, variant):
+def image(dest, base_dir, previews, variant, policy=None):
     commit = source()
     check(variant in ("keyboard", "devices"), "virtual pads are test-only")
     app, _, upstream = resolve()
@@ -176,6 +200,10 @@ def image(dest, base_dir, previews, variant):
                    "packageListSha256": base_record["packages"], "archiveListSha256": sha(PLAN),
                    "baseRevision": base_record["bootRevision"], "seedSha256": sha(ROOT / "builder/seed.json")},
     }
+    record["libraryBaseline"] = lock["libraryBaseline"]
+    if policy is not None:
+        import console_update
+        record["consoleUpdates"] = console_update.release.policy(policy)
     with tempfile.TemporaryDirectory(dir=private(LOCAL / "tmp")) as tmp:
         temp = Path(tmp)
         write(temp / "record.json", record)

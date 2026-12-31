@@ -15,6 +15,13 @@ import volume
 
 
 class TestDisks(unittest.TestCase):
+    def test_portable_marker_uses_the_reviewed_library_not_the_console(self):
+        record = dict(build=6, upstream=dict(universalBuild=99), libraryBaseline=dict(universalBuild=98))
+        self.assertEqual(volume.compatibility(record), (6, 98))
+        for invalid in (None, {}, dict(universalBuild=0), dict(universalBuild=100), dict(universalBuild=True)):
+            with self.subTest(invalid=invalid), self.assertRaises(volume.Refused):
+                volume.compatibility(dict(record, libraryBaseline=invalid))
+
     def test_never_take_a_device_path(self):
         for name in ("../disk", "/dev/sda", "", "two,flags", ".local", "a/b", "device.raw", "foo\n"):
             with self.assertRaises(ValueError):

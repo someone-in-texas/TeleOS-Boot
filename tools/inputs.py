@@ -125,12 +125,32 @@ def contract(universal, platform, actual):
     return lock["revision"]
 
 
+def verify_library(app, baseline, lock):
+    """A newer console must not silently change the Portable volume format."""
+    library = lock["libraryBaseline"]
+    package = read(baseline / "package.json")
+    check(type(library["universalBuild"]) is int and
+          0 < library["universalBuild"] <= lock["universalBuild"] and
+          (package["version"], package["teleosBuild"]) == (lock["version"], library["universalBuild"]),
+          "wrong library baseline version or build")
+    protected = ("contract.lock.json", "vendor", "native", "Settings", "reference", "src/saves",
+                 "src/runtime", "src/console/storage.cjs", "src/updates", "src/packages")
+    # Compare tree IDs, modes and paths across the two verified shallow clones.
+    expected = git(baseline, "ls-tree", "HEAD", "--", *protected)
+    check(len(expected.splitlines()) == len(protected) and
+          git(app, "ls-tree", "HEAD", "--", *protected) == expected,
+          "library or package contracts changed, review Portable compatibility")
+
+
 def resolve(fetch=False, proposed=None):
     lock = read(LOCK)
     check(lock["format"] == 1 and type(lock["build"]) is int and lock["build"] > 0,
           "invalid Boot lock")
     commit = revision(proposed if proposed is not None else lock["universal"])
     app = checkout(UNIVERSAL, commit, fetch)
+    if commit == lock["universal"]:
+        baseline = checkout(UNIVERSAL, revision(lock["libraryBaseline"]["universal"]), fetch)
+        verify_library(app, baseline, lock)
     ref = read(app / "contract.lock.json")
     check(ref["upstream"] == PLATFORM, "unexpected Platform source")
     platform = checkout(PLATFORM, ref["revision"], fetch)

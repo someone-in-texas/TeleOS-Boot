@@ -64,6 +64,13 @@ def qemu():
     return [exe] + (["-L", settings["firmwareDir"]] if "firmwareDir" in settings else [])
 
 
+def socket_path(path):
+    # QEMU binds short names relative to its guest work directory. Avoid
+    # exceeding the host's Unix socket limit just because a checkout is deep.
+    absolute = os.path.abspath(path)
+    return min(absolute, os.path.relpath(absolute), key=lambda p: len(os.fsencode(p)))
+
+
 def common(memory):
     accel = "tcg,thread=multi"
     if platform.system() == "Linux" and platform.machine() == "x86_64" and os.access("/dev/kvm", os.R_OK | os.W_OK):

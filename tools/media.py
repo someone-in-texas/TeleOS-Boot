@@ -30,7 +30,7 @@ def location(name):
     return path
 
 
-def create(name, fixtures=False, *, baseline=None):
+def create(name, fixtures=False, *, baseline=None, update=None):
     commit = source()
     private(VOLUMES)
     dest = location(name)
@@ -38,14 +38,23 @@ def create(name, fixtures=False, *, baseline=None):
     lock = read(LOCK)
     build = lock["build"] if baseline is None else baseline
     check(type(build) is int and 0 < build <= lock["build"], "unsupported test baseline")
+    if update:
+        check(not fixtures and baseline is None, "use a fresh data volume for an update")
+        import console_update
+        payload = console_update.local_file(update, console_update.release.LIMIT)
+        check(payload.name == "TeleOS-Boot.tbu" and payload.read_bytes().startswith(console_update.release.DOMAIN),
+              "expected a local TeleOS-Boot.tbu")
     dest.mkdir(mode=0o700)
     app, _, _ = resolve()
     with tempfile.TemporaryDirectory(dir=private(LOCAL / "tmp")) as tmp:
         path = Path(tmp)
         files = {"universal.tar": archive(app, path),
                  "node.tar.xz": seed("node-v24.24.0-linux-x64.tar.xz")}
+        if update:
+            files["TeleOS-Boot.tbu"] = payload
         (path / "identity").write_text(identity)
-        (path / "compatibility").write_text(f"{build} {lock['universalBuild']}\n")
+        library = lock["libraryBaseline"]["universalBuild"]
+        (path / "compatibility").write_text(f"{build} {library}\n")
         (path / "fixtures").write_text("yes")
         for key in ["identity", "compatibility"] + (["fixtures"] if fixtures else []):
             files[key] = path / key

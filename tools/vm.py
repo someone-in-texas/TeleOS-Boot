@@ -7,7 +7,7 @@ import subprocess
 import time
 
 from inputs import LOCAL, check, read, sha
-from machine import common, firmware
+from machine import common, firmware, socket_path
 from candidate import ISO, LEGACY, SIDECARS, stage
 import media
 
@@ -36,7 +36,8 @@ def verify_iso(folder):
     return digest
 
 
-def args(folder, work, usb=False, visible=False, audio=False):
+def args(folder, work, usb=False, visible=False, audio=False, network=False):
+    check(visible or not network, "only an interactive session can request network access")
     image = folder / ISO
     flags = [*common(6144), *firmware(work), "-name", "TeleOS Boot", "-serial", "file:serial.log",
              "-device", "virtio-vga,xres=1280,yres=720", "-device", "qemu-xhci,id=xhci",
@@ -44,6 +45,8 @@ def args(folder, work, usb=False, visible=False, audio=False):
              "-boot", "strict=on,menu=off", "-rtc", "base=utc"]
     if visible:
         flags.remove("-no-reboot")
+    if network:
+        flags[flags.index("-nic") + 1] = "user,model=virtio-net-pci,ipv6=off"
     if visible and platform.system() == "Darwin":
         flags.extend(["-display", "cocoa"])
     if visible and audio:
@@ -72,7 +75,7 @@ class Monitor:
         self.work = work
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.settimeout(timeout)
-        self.sock.connect(str(work / "qmp"))
+        self.sock.connect(socket_path(work / "qmp"))
         self.stream = self.sock.makefile("rb")
         self.events = []
         check("QMP" in self.read(), "missing QEMU greeting")
@@ -124,12 +127,14 @@ def select(name):
     return folder
 
 
-def interactive(folder, usb=False, audio=True, portable=None):
+def interactive(folder, usb=False, audio=True, portable=None, network=False):
     digest = verify_iso(folder)
     work = stage("interactive")
     print("Booting", folder / ISO, digest, flush=True)
     print("Ctrl + Q in TeleOS, then Power and Shut down.", flush=True)
-    flags = args(folder, work, usb, visible=True, audio=audio)
+    if network:
+        print("Network enabled. This guest can reach the Internet and local network.", flush=True)
+    flags = args(folder, work, usb, visible=True, audio=audio, network=network)
     if portable:
         with media.locked(portable) as (volume, info):
             print("Experimental VM data. Keep this window open until guest shutdown.", flush=True)

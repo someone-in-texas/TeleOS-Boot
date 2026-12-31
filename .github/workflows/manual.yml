@@ -1,4 +1,4 @@
-name: Private preview checks
+name: TeleOS Boot preview checks
 
 on:
   workflow_dispatch:

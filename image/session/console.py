@@ -4,12 +4,14 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from devices import restore, topology
+from updates import Store, ERRORS
 
 APP = Path("/opt/teleos")
 HOME = Path("/home/player")
@@ -88,26 +90,36 @@ def operator(page):
             os.close(writer)
 
 
-def launch(devices, panel):
+def player_command(app, devices):
+    command = [str(app / "TeleOS-Universal"), "--managed-installs"]
+    if devices:
+        command.append("--gamepads")
+    return command
+
+
+def play(app, devices, panel, *, trial=None, ready=None, fallback=False):
     library = HOME / "Library"
     temp = Path(os.environ["XDG_RUNTIME_DIR"]) / "teleos-tmp"
     temp.mkdir(mode=0o700, exist_ok=True)
-    env = dict(os.environ, TELEOS_OFFLINE="1", XDG_CONFIG_HOME=str(library / "config"),
+    env = dict(os.environ, TELEOS_OFFLINE="1", TELEOS_BOOT_SESSION="1", XDG_CONFIG_HOME=str(library / "config"),
                XDG_DATA_HOME=str(library / "data"), TMPDIR=str(temp))
-    command = [str(APP / "TeleOS-Universal")]
-    if devices:
-        command.append("--gamepads")
+    command = player_command(app, devices)
     STATUS.unlink(missing_ok=True)
-    proc = subprocess.Popen(command, cwd=APP, env=env, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        proc = subprocess.Popen(command, cwd=app, env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    except OSError:
+        return None
     outcome = Outcome()
     reader = threading.Thread(target=outcome.observe, args=(proc.stderr,), daemon=True)
     reader.start()
-    state = dict(fullscreen=False, focused=False, devices=devices, opened=False)
+    state = dict(fullscreen=False, focused=False, devices=devices, opened=False, fallback=fallback)
+    if trial:
+        state.update(version=trial.version, build=trial.build)
     deadline = time.monotonic() + 150
     window = None
-    # Ask the foreground console itself to enter full screen once. Its own
-    # F11 and trusted dialog restrictions remain in effect after startup.
+    # Let the console apply its own launch preference. Never synthesize
+    # a display shortcut that could override a saved choice or race Home.
     while proc.poll() is None and time.monotonic() < deadline and not outcome.failed.is_set():
         window = find_window(proc.pid)
         if window:
@@ -128,10 +140,7 @@ def launch(devices, panel):
                 proc.wait()
         reader.join(timeout=1)
         outcome.save(state, proc.returncode)
-        return False
-    props = run("xprop", "-id", window, "_NET_WM_STATE")
-    if active(window) and "_NET_WM_STATE_FULLSCREEN" not in props:
-        run("xdotool", "key", "F11")
+        return None
     for _ in range(20):
         time.sleep(.25)
         props = run("xprop", "-id", window, "_NET_WM_STATE")
@@ -144,6 +153,9 @@ def launch(devices, panel):
         try:
             proc.wait(timeout=2)
         except subprocess.TimeoutExpired:
+            if ready and not outcome.failed.is_set() and find_window(proc.pid) == window:
+                ready()
+                ready = None
             current = topology()
             if screens != current:
                 screens = current
@@ -152,7 +164,50 @@ def launch(devices, panel):
                 run("wmctrl", "-ia", window)
     reader.join(timeout=1)
     outcome.save(state, proc.wait())
-    return proc.returncode == 0 and not outcome.failed.is_set()
+    success = proc.returncode == 0 and not outcome.failed.is_set()
+    # A deliberate early quit must never reopen the console behind the player.
+    return None if ready and not success else success
+
+
+def launch(devices, panel):
+    fallback = False
+    try:
+        store = Store.session(APP, HOME)
+        selected = store.current()
+    except ERRORS:
+        selected, fallback = None, True
+    if selected and selected.choice in ("pending", "active"):
+        fallback = True
+        try:
+            scratch = tempfile.TemporaryDirectory(prefix=".teleos-console-", dir=HOME)
+        except OSError:
+            # A RAM allocation failure must not strand the player in recovery.
+            return play(APP, devices, panel, fallback=True)
+        with scratch as tmp:
+            try:
+                trial, tree = store.begin(selected, Path(tmp))
+            except ERRORS:
+                pass
+            else:
+                confirmed = None
+
+                def ready():
+                    nonlocal confirmed
+                    try:
+                        confirmed = store.choose(trial, "active")
+                    except ERRORS:
+                        pass  # Keep a newer user choice or the ISO fallback.
+
+                result = play(tree, devices, panel, trial=trial, ready=ready)
+                if result is not None:
+                    if not result and confirmed:
+                        try:
+                            store.choose(confirmed, "iso")
+                        except ERRORS:
+                            pass
+                    return result
+    # A failed trial gets one attempt at the known ISO, with unchanged consent.
+    return play(APP, devices, panel, fallback=fallback or bool(selected and selected.choice == "starting"))
 
 
 def main():

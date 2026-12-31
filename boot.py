@@ -17,6 +17,7 @@ import media
 import evidence
 import translated
 import workflow
+import console_update
 
 
 def main():
@@ -26,7 +27,11 @@ def main():
     fetch = actions.add_parser("fetch")
     fetch.add_argument("--sources-only", action="store_true")
     fetch.add_argument("--translated", action="store_true", help="also download optional Apple Silicon test inputs")
-    actions.add_parser("package")
+    package = actions.add_parser("package")
+    package.add_argument("--for-update", metavar="COMMIT", help="package a reviewed cached Universal revision")
+    delta = actions.add_parser("prepare-update", help="make an unsigned console update for independent signing")
+    delta.add_argument("--image", metavar="FOLDER", required=True)
+    delta.add_argument("--packages", metavar="FOLDER", required=True)
     actions.add_parser("base")
     actions.add_parser("compare-pin").add_argument("commit")
     verify = actions.add_parser("verify")
@@ -34,6 +39,7 @@ def main():
     verify.add_argument("--sources-only", action="store_true", help="check the public source contract without archives")
     build = actions.add_parser("build", help="make a new verified ISO from cached inputs")
     build.add_argument("--variant", choices=("devices", "keyboard"), default="devices")
+    build.add_argument("--update-policy", metavar="FILE", help="pin a Boot console public key and optional HTTPS URL")
     build.add_argument("--translated", action="store_true", help="also run the separate Apple Silicon smoke guest")
     rebuild = actions.add_parser("rebuild", help="build again and compare against the same revision")
     rebuild.add_argument("--image", metavar="FOLDER")
@@ -44,19 +50,22 @@ def main():
     disks = actions.add_parser("media", help="create new disposable test disks under Boot .local")
     disks.add_argument("name")
     disks.add_argument("--fixtures", action="store_true")
+    disks.add_argument("--update", metavar="FILE", help="include a local signed update on a new VM test volume")
     copy = actions.add_parser("snapshot", help="copy a powered-off local test volume and its sentinels")
     copy.add_argument("name")
     copy.add_argument("destination")
-    player = actions.add_parser("boot", help="open a visible offline UEFI session")
+    player = actions.add_parser("boot", help="open a visible UEFI session, offline by default")
     player.add_argument("--image", metavar="FOLDER", help="use a specific local candidate")
     player.add_argument("--portable", metavar="NAME", help="use a purpose-created experimental VM volume")
     player.add_argument("--usb", action="store_true", help="present the ISO as read-only USB storage")
     player.add_argument("--mute", action="store_true", help="omit the virtual sound card")
+    player.add_argument("--network", action="store_true", help="attach an emulated wired adapter with outbound NAT")
     player.add_argument("--check", action="store_true", help="verify visible Home, focus, exit and guest shutdown")
     tests = actions.add_parser("test", help="run offline graphical checks in fresh UEFI guests")
     tests.add_argument("--suite", choices=evidence.SUITES, default="console")
     tests.add_argument("--image", metavar="FOLDER")
     tests.add_argument("--previous", metavar="FOLDER", help="earlier Boot build for an upgrade test on a copy")
+    tests.add_argument("--update", metavar="FILE", help="signed console update for an offline three-boot check")
     smoke = actions.add_parser("smoke", help="additional package checks using installed Rosetta for Linux")
     smoke.add_argument("--translated", required=True, action="store_true")
     smoke.add_argument("--image", metavar="FOLDER")
@@ -64,7 +73,10 @@ def main():
     if args.action == "doctor":
         info = workflow.doctor()
     elif args.action == "build":
-        info = workflow.run(args.variant, translate=args.translated)
+        policy = console_update.load_policy(args.update_policy) if args.update_policy else None
+        info = workflow.run(args.variant, translate=args.translated, policy=policy)
+    elif args.action == "prepare-update":
+        info = console_update.prepare(vm.directory(args.image), vm.directory(args.packages))
     elif args.action == "rebuild":
         info = workflow.run(None, again=vm.select(args.image), translate=args.translated)
     elif args.action == "use":
@@ -72,18 +84,19 @@ def main():
     elif args.action == "clean":
         info = workflow.remove_run(args.run)
     elif args.action == "media":
-        info = media.create(args.name, args.fixtures)
+        info = media.create(args.name, args.fixtures, update=args.update)
     elif args.action == "snapshot":
         info = media.snapshot(args.name, args.destination)
     elif args.action == "boot":
         if args.check:
             inputs.check(not args.portable, "automated checks never use an existing player volume")
+            inputs.check(not args.network, "automated checks stay offline")
             info = evidence.test(vm.select(args.image), usb=args.usb)
         else:
-            info = vm.interactive(vm.select(args.image), args.usb, not args.mute, args.portable)
+            info = vm.interactive(vm.select(args.image), args.usb, not args.mute, args.portable, args.network)
     elif args.action == "test":
         previous = vm.select(args.previous) if args.previous else None
-        info = evidence.suite(vm.select(args.image), args.suite, previous)
+        info = evidence.suite(vm.select(args.image), args.suite, previous, update=args.update)
     elif args.action == "smoke":
         folder = vm.select(args.image)
         vm.verify_iso(folder)
@@ -102,7 +115,10 @@ def main():
                 translated.dependencies(fetch=True)
     elif args.action in ("base", "package"):
         dest = candidate.stage(args.action)
-        (candidate.base if args.action == "base" else candidate.package)(dest)
+        if args.action == "base":
+            candidate.base(dest)
+        else:
+            candidate.package(dest, args.for_update)
         info = {"output": str(dest)}
     elif args.action == "compare-pin":
         _, _, old = inputs.resolve()

@@ -149,7 +149,7 @@ def compare(first, other):
     return result
 
 
-def run(variant, *, again=None, translate=False):
+def run(variant, *, again=None, translate=False, policy=None):
     revision = candidate.source()
     if again:
         vm.verify_iso(again)
@@ -157,6 +157,7 @@ def run(variant, *, again=None, translate=False):
         check(reference["format"] == 2 and reference["bootRevision"] == revision,
               "rebuild from the exact original Boot revision")
         variant = reference["variant"]
+        policy = reference.get("consoleUpdates")
     check(variant in ("devices", "keyboard"), "choose a player variant")
     check(shutil.disk_usage(ROOT).free >= BUILD_SPACE_GIB * 2**30, f"allow {BUILD_SPACE_GIB} GiB free")
     machine.qemu()
@@ -188,7 +189,7 @@ def run(variant, *, again=None, translate=False):
         if translate:
             report = step("translated", translated.smoke, base, packages, dest / "translated")
             status["translatedSmoke"] = {k: v["result"] for k, v in report["variants"].items()}
-        step("assemble", candidate.image, dest, base, packages, variant)
+        step("assemble", candidate.image, dest, base, packages, variant, policy)
         status["sha256"] = step("readback", vm.verify_iso, dest)
         if again:
             diff = step("compare", compare, again, dest)

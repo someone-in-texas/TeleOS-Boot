@@ -8,6 +8,7 @@ import time
 import uuid
 
 import controller
+import console_update
 import media
 import vm
 from inputs import LOCK, check, read, sha, write
@@ -15,14 +16,16 @@ from candidate import stage
 from machine import qemu
 
 
-SUITES = ("console", "direct", "panel", "restart", "devices", "controller", "storage", "faults", "upgrade", "full")
+SUITES = ("console", "direct", "panel", "operator", "restart", "devices", "controller",
+          "storage", "faults", "upgrade", "updates", "full")
+UPDATE_CASES = ("stage-console", "updated-console", "iso-console")
 
 
 def ocr(path, *options, psm=11):
     # Only use this on fresh, synthetic test sessions. Never retain OCR text.
     return " ".join(subprocess.check_output(
         ["tesseract", path, "stdout", "-l", "eng", "--psm", str(psm), *options], text=True,
-        stderr=subprocess.DEVNULL, timeout=10).split())
+        stderr=subprocess.DEVNULL, timeout=30).split())
 
 
 def screen_match(path, text, label):
@@ -37,6 +40,13 @@ def resumable(path, text):
 
 def restored_pilot(path, text):
     return screen_match(path, text, r"\bivy\b.*\bresume\b")
+
+
+def next_launch_pattern(running, download=None):
+    # The switch button offers the opposite choice. Check both status rows
+    # together so its label cannot stand in for the selected version.
+    target = r"\s+iso version\b" if download is None else rf".{{0,28}}?\bbuild\s*{download}\b"
+    return rf"\brunning.{{0,35}}?\bbuild\s*{running}\b.{{0,12}}\bnext start" + target
 
 
 def music_level(path, text):
@@ -100,7 +110,7 @@ class Run:
             self.mon.keys(*name.split("+"))
             time.sleep(.17)
 
-    def expect(self, step, pattern, timeout=55, *, music=None):
+    def expect(self, step, pattern, timeout=55, *, music=None, alternate=False):
         until = min(self.until, time.monotonic() + timeout)
         previous = None
         while time.monotonic() < until:
@@ -111,6 +121,13 @@ class Run:
                 previous = identity
                 text = ocr(path)
                 observed = music_level(path, text) if music is not None else None
+                if alternate and not re.search(pattern, text, re.I):
+                    text = ocr(path, psm=6)
+                if alternate and not re.search(pattern, text, re.I):
+                    # Layered confirmation sheets have different foreground
+                    # and background contrasts. Retry the same captured frame
+                    # with Tesseract 5's local adaptive Otsu threshold.
+                    text = ocr(path, "-c", "thresholding_method=1", psm=6)
                 if re.search(pattern, text, re.I) and observed == music:
                     saved = path.rename(self.work / (step + ".png"))
                     extra = {"musicLevel": observed} if observed is not None else {}
@@ -208,15 +225,18 @@ class Run:
         self.keys("left")
         self.expect("focus-returned", r"comet\s*r[auo]n.*add game.*windowed")
 
+    def close_game(self):
+        # Allow the resume transition to finish before closing through the
+        # ordinary confirmation on Home.
+        time.sleep(4)
+        self.keys("ctrl+shift+w")
+        self.expect("closing-game", "close comet run|unsaved progress")
+        self.keys("down", "ret")
+        self.expect("game-closed", r"comet r[auo]n.*add game.*windowed.*\bplay\b", 65)
+
     def quit_app(self, suspended):
         if suspended:
-            # Let the guest finish the resume transition, then close the game
-            # deliberately through the ordinary confirmation before quitting.
-            time.sleep(4)
-            self.keys("ctrl+shift+w")
-            self.expect("closing-game", "close comet run|unsaved progress")
-            self.keys("down", "ret")
-            self.expect("game-closed", r"comet r[auo]n.*add game.*windowed.*\bplay\b", 65)
+            self.close_game()
         self.keys("ctrl+q")
         self.expect("console-closed", "back at boot", 90)
 
@@ -309,6 +329,13 @@ class Run:
         self.keys("ctrl+comma")
         sound = r"Home music.*menu sounds"
         self.expect("sound-setting", sound)
+        if self.report.get("legacyDisplay"):
+            # The older supervisor forced fullscreen even if its stored
+            # preference was Off. Save On explicitly for the upgrade fixture.
+            self.keys("down", "right", "down")
+            self.expect("legacy-display", "start in full screen", alternate=True)
+            self.keys("ret", "esc", "up")
+            self.expect("legacy-sound", sound)
         self.keys("ret")
         if interrupt:
             before = self.written()
@@ -359,6 +386,12 @@ class Run:
         self.power()
 
     def flow(self, case):
+        if case == "operator":
+            self.operator()
+            return
+        if case in UPDATE_CASES:
+            self.console_update(case)
+            return
         if case in REASONS:
             self.refuse(case)
             return
@@ -386,6 +419,81 @@ class Run:
         self.quit_app(case != "boot")
         self.details("Portable" if mounted else "Temporary", devices=pads)
         self.power(cancel=case in ("flight", "try"))
+
+    def system(self):
+        self.keys("ctrl+comma")
+        self.expect("sound-page", "home music.*menu sounds")
+        self.keys(*(["down"] * 8), "right")
+        self.expect("system-page", "system settings.*(wi.fi|bluetooth|about teleos)", alternate=True)
+        self.keys("ret")
+        self.expect("boot-panel", controller.DEVICE_MENU, 90, alternate=True)
+
+    def back_to_home(self):
+        self.keys("esc")
+        self.expect("system-return", r"game runtime|about teleos universal", alternate=True)
+        time.sleep(1)
+        self.keys("esc", "esc")
+        self.expect("settings-closed", r"comet r[auo]n.*add game.*windowed")
+
+    def operator(self):
+        self.home()
+        self.system()
+        self.keys("ret")
+        self.expect("network-in-console", "no wi.fi adapter|no wired connection")
+        self.keys("esc", "down", "ret")
+        self.expect("bluetooth-in-console", "bluetooth.*(unavailable|off|adapter)")
+        self.keys("esc", *["down"] * 4, "ret")
+        self.expect("updates-in-console", r"iso console.*running.*(update|session)", alternate=True)
+        self.keys("esc")
+        self.back_to_home()
+        self.keys("ctrl+comma", *["up"] * 7, "right", "down")
+        self.expect("fullscreen-default", "start in full screen", alternate=True)
+        self.keys("ret", "esc", "esc", "ctrl+q")
+        self.expect("closed-window-choice", "back at boot", 90)
+        self.keys("ret")
+        self.expect("windowed-choice", r"comet r[auo]n.*add game.*full\s*screen", 240)
+        self.keys("ctrl+comma", "down", "right", "down", "ret", "esc", "esc", "ctrl+q")
+        self.expect("closed-after-restore", "back at boot", 90)
+        self.keys("ret")
+        self.expect("fullscreen-restored", r"comet r[auo]n.*add game.*windowed", 240)
+        self.quit_app(False)
+        self.details("Temporary")
+        self.power()
+
+    def console_update(self, case):
+        builds = self.report["consoleUpdate"]
+        self.home(portable=True)
+        self.storage(restored=case != "stage-console")
+        self.pilot(existing=case != "stage-console")
+        self.flight()
+        self.close_game()
+        # Sound was the last selected settings category.
+        self.system()
+        self.keys(*["down"] * 4, "ret")
+        running = builds["update"] if case == "updated-console" else builds["iso"]
+        self.expect("running-build", rf"running.{{0,35}}?build\s*{running}\b", alternate=True)
+        if case != "iso-console":
+            if case == "stage-console":
+                action = (["down"] if builds["online"] else []) + ["ret"]
+                prompt = rf"install teleos.*build\s*{builds['update']}\b.*verified"
+            else:
+                action, prompt = ["ret"], rf"use iso version.*build\s*{builds['iso']}\b"
+            self.keys(*action)
+            self.expect("review-version", prompt, alternate=True)
+            self.keys("ret")
+            self.expect("cancel-by-default", "iso console.*running", alternate=True)
+            self.keys(*action)
+            self.expect("recheck-version", prompt, alternate=True)
+            self.keys("down", "ret")
+            self.expect("next-launch", "ready for next launch", alternate=True)
+            self.keys("ret")
+            download = builds["update"] if case == "stage-console" else None
+            self.expect("next-choice", next_launch_pattern(running, download), alternate=True)
+        self.keys("esc")
+        self.back_to_home()
+        self.quit_app(False)
+        self.details("Portable")
+        self.power()
 
     def panel(self):
         self.expect("welcome", "ready to play|play offline with", 280)
@@ -463,11 +571,11 @@ REASONS = {"missing": "selected volume is missing", "duplicate": "identity is am
            "full": "too little free space", "newer": "needs a different preview",
            "unsafe": "layout is not recognized", "foreign": "identity does not match",
            "interrupted": "session did not close cleanly", "downgrade": "needs a different preview"}
-SCENARIOS = {"boot", "flight", "direct", "devices", "panel", "restart", "controller",
+SCENARIOS = {"boot", "flight", "direct", "devices", "panel", "operator", "restart", "controller", *UPDATE_CASES,
              "portable", "restore", "try", "empty", "recovery", "interrupt", *REASONS}
 
 
-def test(folder, case="boot", volume=None, usb=False, timeout=900, *, work=None):
+def test(folder, case="boot", volume=None, usb=False, timeout=900, *, work=None, update=None):
     check(case in SCENARIOS, "unknown test")
     check(shutil.which("tesseract"), "install Tesseract with English data to read the guest screen")
     digest = vm.verify_iso(folder)
@@ -478,6 +586,12 @@ def test(folder, case="boot", volume=None, usb=False, timeout=900, *, work=None)
               "media": "usb" if usb else "optical", "network": "none",
               "qemu": subprocess.check_output([*qemu(), "--version"], text=True).splitlines()[0]}
     print("Checking", case, digest, work, flush=True)
+    if case in UPDATE_CASES:
+        check(update, "expected two reviewed console builds")
+        report["consoleUpdate"] = update
+    if case == "portable":
+        # Earlier previews started windowed. Keep this fixture independent of the disk format.
+        report["legacyDisplay"] = read(folder / "manifest.json")["upstream"]["universalBuild"] < 99
     runner = Run(work, report, timeout)
     try:
         if case == "controller":
@@ -497,12 +611,12 @@ def test(folder, case="boot", volume=None, usb=False, timeout=900, *, work=None)
                           "-device", "ich9-intel-hda,id=sim,bus=hotpcie", "-device", "hda-micro,id=mic,bus=sim.0,audiodev=silent"]
             protected = {}
             fault = case if case in media.FAULTS else None
-            portable = case in REASONS or case in ("portable", "restore", "interrupt", "recovery")
+            portable = case in REASONS or case in ("portable", "restore", "interrupt", "recovery", *UPDATE_CASES)
             if disks:
                 drives, protected = media.attach(*disks, work, portable, fault, recovery=case == "recovery")
                 if case in ("interrupted", "downgrade"):
                     protected["portable0"] = media.disk(disks[0], "data")
-                if case in ("portable", "restore", "interrupt"):
+                if case in ("portable", "restore", "interrupt", *UPDATE_CASES):
                     report["dataBefore"] = sha(media.disk(disks[0], "data"))
                 flags.extend(drives)
             check(disks or not portable, "select a synthetic volume")
@@ -536,20 +650,31 @@ def baseline(folder, previous):
     current = read(folder / "manifest.json")
     vm.verify_iso(previous)
     old = read(previous / "manifest.json")
+    compatible = [current["upstream"]]
+    library = current.get("libraryBaseline")
+    if library:
+        compatible.append(dict(current["upstream"], universal=library["universal"],
+                               universalBuild=library["universalBuild"]))
+        # Older images stored the library version directly in the upstream pin.
+        legacy = old.get("libraryBaseline", old["upstream"])
+        check(all(legacy.get(key) == library[key] for key in ("universal", "universalBuild")),
+              "previous image uses a different library baseline")
     check(0 < old["build"] < current["build"] and
-          old["upstream"] == current["upstream"] and old["version"] == current["version"],
-          "upgrade test requires an earlier Boot build with the same upstream pins")
+          old["upstream"] in compatible and old["version"] == current["version"],
+          "upgrade test requires an earlier Boot build with matching library and Platform pins")
     return old["build"]
 
 
-def suite(folder, name, previous=None):
+def suite(folder, name, previous=None, *, update=None):
     """Create all media here. Never accept an operator's volume for destructive tests."""
     check(name in SUITES, "unknown suite")
     check(name != "upgrade" or previous, "give --previous FOLDER for an upgrade test")
     check(not previous or name in ("upgrade", "full"), "--previous is for upgrade or full")
+    check(name != "updates" or update, "give --update FILE to test a signed console update")
+    check(not update or name in ("updates", "full"), "--update is for updates or full")
     digest = vm.verify_iso(folder)
     selected = read(folder / "manifest.json")
-    storage = name in ("full", "storage", "faults", "upgrade")
+    storage = name in ("full", "storage", "faults", "upgrade", "updates")
     if storage:
         lock = read(LOCK)
         check((selected["build"], selected["upstream"]["universalBuild"]) ==
@@ -561,6 +686,8 @@ def suite(folder, name, previous=None):
     group = stage("suite-" + name)
     report = group / "suite.json"
     summary = dict(suite=name, image=digest, results=[], result="untested")
+    if update:
+        summary["consoleUpdate"] = console_update.verify_file(folder, update)
     print("Suite report", report, flush=True)
     write(report, summary)
 
@@ -572,7 +699,7 @@ def suite(folder, name, previous=None):
         summary["results"].append(item)
         write(report, summary)
         try:
-            result = test(source, case, disk, usb, work=work)
+            result = test(source, case, disk, usb, work=work, update=summary.get("consoleUpdate"))
             item.update(result="passed", image=result["sha256"])
             if result.get("saveWarnings"):
                 item["saveWarnings"] = result["saveWarnings"]
@@ -601,12 +728,26 @@ def suite(folder, name, previous=None):
             run("controller")
         if name in ("panel", "full"):
             run("panel")
+        if name in ("operator", "full"):
+            run("operator")
         if storage:
             disk = "test-" + uuid.uuid4().hex[:12]
             faults = name in ("faults", "full")
-            if name != "upgrade":
+            if name not in ("upgrade", "updates"):
                 media.create(disk, fixtures=faults)
                 summary["volume"] = disk
+            if update:
+                volume = disk + "-console"
+                media.create(volume, update=update)
+                summary["updateVolume"] = volume
+                success = True
+                for index, case in enumerate(UPDATE_CASES):
+                    if success:
+                        success = run(case, volume, usb=index == 1)
+                    else:
+                        blocked(case, UPDATE_CASES[index - 1])
+            elif name == "full":
+                summary["consoleUpdates"] = "untested without --update"
             if name in ("storage", "full"):
                 run("try", disk)
                 run("empty", disk, usb=True)

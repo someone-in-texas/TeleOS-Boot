@@ -10,6 +10,18 @@ from inputs import write, sha
 
 
 class Offline(unittest.TestCase):
+    def test_network_only_on_explicit_interactive_launch(self):
+        with patch.object(vm, "firmware", return_value=[]), patch("machine.qemu", return_value=["qemu"]):
+            with self.assertRaisesRegex(ValueError, "interactive"):
+                vm.args(Path("/iso"), None, network=True)
+            for network in (False, True):
+                flags = vm.args(Path("/iso"), None, visible=True, network=network)
+                self.assertEqual(flags.count("-nic"), 1)
+                self.assertEqual(flags[flags.index("-nic") + 1],
+                                 "user,model=virtio-net-pci,ipv6=off" if network else "none")
+                for option in ("hostfwd", "guestfwd", "usb-host", "smb=", "-virtfs"):
+                    self.assertNotIn(option, " ".join(flags))
+
     def test_player_drives(self):
         with patch.object(vm, "firmware", return_value=[]), patch("machine.qemu", return_value=["qemu"]):
             for usb in (False, True):

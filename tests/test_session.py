@@ -19,6 +19,12 @@ import network
 
 
 class Supervision(unittest.TestCase):
+    def test_managed_installs_always_and_gamepads_only_after_consent(self):
+        command = ["/opt/teleos/TeleOS-Universal", "--managed-installs"]
+        self.assertEqual(console.player_command(console.APP, False), command)
+        self.assertEqual(console.player_command(console.APP, True), command + ["--gamepads"])
+        self.assertNotIn('"key", "F11"', Path(console.__file__).read_text())
+
     def test_only_known_messages_classified_and_never_copied(self):
         for content, category in [
             (b"ordinary diagnostic\n", ""),

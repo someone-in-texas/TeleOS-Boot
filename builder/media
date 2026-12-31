@@ -24,6 +24,9 @@ chown 0:0 volume/config
 chmod 755 volume/config
 install -d -m 755 volume/data
 install -d -o 1000 -g 1000 -m 700 "volume/data/TeleOS Universal" volume/Transfers
+if test -f TeleOS-Boot.tbu; then
+    install -o 1000 -g 1000 -m 600 TeleOS-Boot.tbu volume/Transfers/
+fi
 owner=$(sha256sum "$base/owner" | cut -d' ' -f1)
 printf '%s\n' "TeleOS Boot virtual volume 1" "$identity" "$owner" >volume/.teleos
 install -m 0600 compatibility volume/.compatibility

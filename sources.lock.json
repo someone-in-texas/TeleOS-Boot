@@ -2,7 +2,11 @@
   "format": 1,
   "version": "3.0.2",
   "preview": 1,
-  "build": 4,
-  "universal": "e75cb0478c695eb25700dbf858decf135e8e0505",
-  "universalBuild": 98
+  "build": 6,
+  "universal": "d821cb12b5f4bb13f0a7a587eaf3234e30bbde24",
+  "universalBuild": 99,
+  "libraryBaseline": {
+    "universal": "e75cb0478c695eb25700dbf858decf135e8e0505",
+    "universalBuild": 98
+  }
 }

@@ -9,6 +9,12 @@ cd "$HOME/source"
 mkdir -p .local/cache
 cp /run/work/SDL*.tar.gz .local/cache/
 unshare -Ur true
+channel=$(python3 -I tools/channels.py)
+[[ "$channel" =~ ^[0-9a-f]{64}$ ]]
+/run/work/node tools/check-channels.cjs "$channel"
+/run/work/node tests/replace-export.test.cjs --channels "$channel"
+/run/work/node tests/boot.test.cjs --channels "$channel"
+echo "Reviewed installs and updates passed with native channel markers"
 for mode in keyboard devices virtual; do
     echo "PREVIEW $mode"
     flags=()
@@ -25,7 +31,7 @@ for mode in keyboard devices virtual; do
         echo "Virtual controller checks $helper_test"
     fi
     record="$HOME/$mode.txt"
-    python3 -I tools/portable.py linux-x64 --directory /run/work "${flags[@]}" | tee "$record"
+    python3 -I tools/portable.py linux-x64 --directory /run/work --channel-helper "$channel" "${flags[@]}" | tee "$record"
     archive=$(awk '/^Unsigned development preview / {print $4}' "$record")
     sha=$(awk '/^Archive SHA-256 / {print $3}' "$record")
     inventory=$(awk '/^Inventory SHA-256 / {print $3}' "$record")
@@ -40,7 +46,7 @@ for mode in keyboard devices virtual; do
     xvfb-run -a -s '-screen 0 1024x576x24 -extension GLX -nolisten tcp' dbus-run-session -- \
         python3 -I tools/check_preview.py "$folder" "$inventory" --smoke || result=failed
     python3 -I tools/check_preview.py "$folder" "$inventory"
-    echo "RESULT $mode $sha $inventory $id $result" | tee -a "$HOME/summary"
+    echo "RESULT $mode $sha $inventory $id $channel $result" | tee -a "$HOME/summary"
     mv "$archive" "$HOME/$mode.tar.gz"
     # Retain only the validated archives and reports in this disposable guest.
     test "$HOME" = /run/work/tester
