@@ -145,7 +145,7 @@ console debug port, renderer hooks, network, physical devices or player data.
 | `console` | Optical Comet Run with name editing, boost, pause, Home and Resume, then a fresh USB Home |
 | `direct` | Home during a live flight after a complete visible boost cycle |
 | `devices` | Explicit gamepad and rumble permission on the devices image, then keyboard play without a pad |
-| `controller` | Synthetic gamepad disconnect, reconnect, consent, mixed keyboard input, gameplay, Home, Resume and power in a separate Linux test guest |
+| `controller` | Synthetic gamepad disconnect, reconnect, consent, Developer Log, shelf toolbar, Refresh and return, mixed keyboard input, gameplay, Home, Resume and power in a separate Linux test guest |
 | `panel` | Cancellation, missing radios, timed display revert, simulated audio input presence, output selection, hotplug, fallback and return to Home after setup |
 | `operator` | Open settings inside Home, check the radio and console update pages, save a windowed choice and restore full screen |
 | `restart` | Confirmed guest reset, second welcome and shutdown |

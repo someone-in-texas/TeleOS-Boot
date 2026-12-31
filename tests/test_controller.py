@@ -69,7 +69,9 @@ class ControllerGuest(unittest.TestCase):
                 run.keys.assert_not_called()
                 steps = [call.args[0] for call in run.expect.call_args_list]
                 self.assertIn("pad-version", steps)
-                self.assertIn("pad-listing", steps)
+                self.assertIn("aurabrrrra", "".join(presses))
+                self.assertLess(steps.index("pad-shelf"), steps.index("pad-refresh-options"))
+                self.assertLess(steps.index("pad-refresh-return"), steps.index("pad-listing"))
                 self.assertLess(steps.index("pad-review"), steps.index("pad-cancel"))
                 self.assertEqual(steps[-2:], ["pad-shelf-return", "pad-back"])
                 self.assertTrue("".join(presses).endswith("abbbbb" + move))

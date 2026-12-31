@@ -107,7 +107,7 @@ def settings_and_shop(run, press):
     run.expect("pad-system-return", r"game runtime|about teleos universal", alternate=True)
     time.sleep(1)
     press("b", "d", "r", "d", "a")
-    run.expect("pad-developer-log", r"review a new game source|rest of the shop|review new source",
+    run.expect("pad-developer-log", r"first shelf|shop checks run sooner|review new source",
                alternate=True)
     press("d")
     run.expect("pad-older-release", r"power and browse|older progress|history|dec.? 29", alternate=True)
@@ -117,6 +117,12 @@ def settings_and_shop(run, press):
     run.expect("pad-shop", r"teleos\s*game gallery|enter shop", 90, alternate=True)
     press("a")
     run.expect("pad-shelf", "soccer breaker|lantern isles", alternate=True)
+    # From the first shelf, Up selects Wishlist. Move to Refresh and
+    # open the check options without authorizing a single request.
+    press("u", "r", "a")
+    run.expect("pad-refresh-options", "gallery checks.*(check now|daily checks)", 90, alternate=True)
+    press("b")
+    run.expect("pad-refresh-return", "soccer breaker|lantern isles", alternate=True)
     press("r", "r", "r", "r", "a")
     run.expect("pad-listing", "sustain.*(check preview|trusted game|install)", alternate=True)
     press("a")

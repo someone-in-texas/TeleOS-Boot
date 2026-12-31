@@ -72,8 +72,12 @@ device controls as the Boot menu.
 - With a supported gamepad, open **Discover** and select a free game from
   a trusted shop. Choose **Check Preview…** if needed. Release all controls,
   press Right, release and confirm with A. Review **Install…** or **Update…**
-  separately with the same gesture. Use Y on the shelf to refresh a trusted
-  catalog. A keyboard or mouse review requires windowed mode.
+  separately with the same gesture. A keyboard or mouse review requires
+  windowed mode.
+- Press **Up** from the first shelf for shop options. Move Left or Right
+  and choose with A. Down or B returns to your game. **X** toggles the
+  wishlist heart and **Y** opens Refresh. Check the catalog version beside
+  the refresh status. A trusted shop can offer a one-time controller check.
 - Gallery 1.2.8 includes source history. If you see **Source Change
   Pending**, choose **Review New Source** when online. You can cancel and
   keep playing. [Switching an installed game’s update source](docs/updates.md#review-a-game-that-moved)

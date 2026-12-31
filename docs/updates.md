@@ -75,8 +75,15 @@ on physical hardware is provisioned by this preview.
   bundled starter offline. To add device support, choose **Play with
   gamepads** on a devices build and confirm the session permission.
 - In Discover, open a trusted shop such as the bundled Game Gallery.
-  Use Y on the shelf for a fresh catalog check. On an eligible free game
-  choose **Check Preview…** when needed. Review the source. Release all
+  Press Up on the first shelf for **Shop options**, then use Left, Right
+  and A. Down or B returns to the same game. X toggles the wishlist heart.
+  Y opens Refresh. The shelf shows the version of the catalog in use.
+  You can review a single check with the controller in a trusted shop.
+  Daily checks still need desktop approval. With daily checks enabled and
+  the same approved sources, a new TeleOS version can check the shop once
+  before the daily interval expires. This does not install an update.
+- On an eligible free game choose **Check Preview…** when needed.
+  Review the source. Release all
   controls, press Right, release and confirm with A on the original pad.
   Review **Install…** or **Update…** with a separate confirmation. Back
   cancels. A changed selection, lost focus or disconnected pad invalidates
