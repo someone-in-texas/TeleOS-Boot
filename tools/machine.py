@@ -110,6 +110,24 @@ def public(item):
     return item
 
 
+def recipe(item):
+    """Normalize verified build inputs inside the guest archive only."""
+    public(item)
+    item.mode = 0o755 if item.isdir() or item.mode & 0o111 else 0o644
+    return item
+
+
+def add_build_inputs(tar, stage, files):
+    for item in sorted((ROOT / "builder").glob("*")):
+        if item.is_file():
+            tar.add(item, "builder/" + item.name, filter=recipe)
+    for name, source in files.items():
+        # The packager reads the runtimes as an ordinary user. Keep image
+        # sources consistent too. Volume and update inputs retain their modes.
+        shared = stage == "package" or (stage == "iso" and name == "image")
+        tar.add(source, name, filter=recipe if shared else public)
+
+
 def builder(stage, files, dest, timeout=5400):
     """Hand off a closed tar, read back flat regular outputs, throw away the OS."""
     private(dest)
@@ -123,11 +141,7 @@ def builder(stage, files, dest, timeout=5400):
         with tarfile.open(work / "in.tar", "w", format=tarfile.GNU_FORMAT) as tar:
             for name, destname in INDEXES.items():
                 tar.add(seed(name), "mirror/" + destname, filter=public)
-            for item in sorted((ROOT / "builder").glob("*")):
-                if item.is_file():
-                    tar.add(item, "builder/" + item.name, filter=public)
-            for name, source in files.items():
-                tar.add(source, name, filter=public)
+            add_build_inputs(tar, stage, files)
             data = stage.encode("ascii")
             entry = tarfile.TarInfo("step")
             entry.size = len(data)

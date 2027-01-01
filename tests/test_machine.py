@@ -7,6 +7,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import candidate
@@ -44,6 +45,47 @@ class GuestInputs(unittest.TestCase):
         item.type = tarfile.SYMTYPE
         with self.assertRaises(ValueError):
             machine.public(item)
+        with self.assertRaises(ValueError):
+            machine.recipe(item)
+
+    def test_private_checkout_still_supplies_readable_guest_build_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(machine, "ROOT", Path(tmp)):
+            root = Path(tmp)
+            (root / "builder").mkdir()
+            (root / "image").mkdir()
+            stages = {"package": ("SDL3.tar.gz", "electron.zip"), "iso": ("image",),
+                      "media": ("identity", "TeleOS-Boot.tbu")}
+            names = ("builder/package", "image/grub.cfg", "image/command",
+                     *stages["package"], *stages["media"])
+            for name in names:
+                (root / name).write_bytes(name.encode())
+
+            for mask in (0o022, 0o077):
+                for name in (*names, "image"):
+                    (root / name).chmod((0o755 if name in ("image", "image/command") else 0o644) & ~mask)
+                original = {name: (root / name).stat().st_mode for name in (*names, "image")}
+                for stage, inputs in stages.items():
+                    with self.subTest(stage=stage, mask=oct(mask)):
+                        data = io.BytesIO()
+                        with tarfile.open(fileobj=data, mode="w") as tar:
+                            machine.add_build_inputs(tar, stage, {k: root / k for k in inputs})
+                        data.seek(0)
+                        with tarfile.open(fileobj=data) as tar:
+                            expected = set(inputs) | {"builder/package"}
+                            if stage == "iso":
+                                expected.update({"image/grub.cfg", "image/command"})
+                            self.assertCountEqual(tar.getnames(), expected)
+                            self.assertEqual(tar.getmember("builder/package").mode, 0o644)
+                            for item in tar:
+                                self.assertEqual((item.uid, item.gid), (0, 0))
+                                if stage == "media" and item.name in inputs:
+                                    self.assertEqual(item.mode, original[item.name] & 0o777)
+                                else:
+                                    executable = item.isdir() or item.name == "image/command"
+                                    self.assertEqual(item.mode, 0o755 if executable else 0o644)
+                                if item.isfile():
+                                    self.assertEqual(tar.extractfile(item).read(), item.name.encode())
+                self.assertEqual(original, {name: (root / name).stat().st_mode for name in original})
 
     def test_untrusted_preview_rejected_before_extraction(self):
         with tempfile.TemporaryDirectory() as folder:
