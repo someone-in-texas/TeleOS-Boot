@@ -294,6 +294,70 @@ class Evidence(unittest.TestCase):
                 self.assertEqual("resumed-pause" in events, not direct)
                 self.assertLess(events.index("resumed"), events.index("saved"))
 
+    def test_windowed_restore_observes_each_page_before_exit(self):
+        run = Mock(spec=evidence.Run)
+        steps = []
+        run.keys.side_effect = lambda *keys: steps.extend(keys)
+        run.expect.side_effect = lambda step, *_, **kw: steps.append(step)
+        evidence.Run.operator(run)
+        self.assertEqual(steps[steps.index("windowed-choice"):], [
+            "windowed-choice", "ctrl+comma", "windowed-sound", "down", "right", "down",
+            "windowed-display", "ret", "esc", "esc", "windowed-home", "ctrl+q",
+            "closed-after-restore", "ret", "fullscreen-restored",
+        ])
+
+    def test_recovery_requires_the_power_menu_after_a_stale_stopped_frame(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("evidence.time.sleep"):
+            path = Path(tmp)
+            report = {"case": "recovery", "lastCompleted": "still-stopped", "observations": []}
+            run = evidence.Run(path, report, 10)
+            run.proc, run.mon = Mock(), Mock()
+            run.proc.poll.return_value = None
+            frames = [path / name for name in ("stale.png", "power-menu.png", "confirm.png")]
+            for frame in frames:
+                frame.write_text(frame.name)
+            run.mon.screen.side_effect = frames
+            run.wait_poweroff = Mock()
+            with patch("evidence.ocr", side_effect=["Console stopped", "Turning off or restarting", "Shut down now?"]):
+                run.power()
+            self.assertEqual([x["step"] for x in report["observations"]], ["power", "confirm-shutdown"])
+            self.assertEqual((path / "power.png").read_text(), "power-menu.png")
+            run.wait_poweroff.assert_called_once_with()
+
+    def test_stopped_screen_alone_cannot_prove_recovery_shutdown(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("evidence.time.sleep"):
+            path = Path(tmp)
+            frame = path / "latest.png"
+            frame.write_bytes(b"stopped")
+            report = {"case": "recovery", "lastCompleted": "still-stopped", "observations": []}
+            run = evidence.Run(path, report, 10)
+            run.proc, run.mon = Mock(), Mock()
+            run.proc.poll.return_value = None
+            run.mon.screen.return_value = frame
+            with patch("evidence.ocr", return_value="Console stopped"), \
+                    patch("evidence.time.monotonic", side_effect=[run.begin, run.begin, run.until]):
+                with self.assertRaisesRegex(ValueError, "no visible response for power"):
+                    run.expect("power", "turning off or restarting")
+            self.assertEqual(report["observations"], [])
+
+    def test_unexpected_stop_still_fails_before_power_or_during_startup(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("evidence.time.sleep"):
+            path = Path(tmp)
+            frame = path / "latest.png"
+            frame.write_bytes(b"stopped")
+            cases = [("portable", "choice", "home"),
+                     ("operator", "closed-after-restore", "fullscreen-restored"),
+                     ("boot", "session-details", "power"),
+                     ("recovery", "diagnosis", "power")]
+            for case, previous, step in cases:
+                with self.subTest(case=case, step=step), patch("evidence.ocr", return_value="Console stopped"):
+                    run = evidence.Run(path, {"case": case, "lastCompleted": previous}, 10)
+                    run.proc, run.mon = Mock(), Mock()
+                    run.proc.poll.return_value = None
+                    run.mon.screen.return_value = frame
+                    with self.assertRaisesRegex(ValueError, "unexpected console failure"):
+                        run.expect(step, "never reached")
+
     def test_only_fixed_diagnostic_categories_in_summaries(self):
         with tempfile.TemporaryDirectory() as tmp, patch("evidence.time.sleep"):
             work = Path(tmp)
@@ -302,6 +366,7 @@ class Evidence(unittest.TestCase):
             run.mon, run.proc = Mock(), Mock()
             run.mon.screen.return_value = work / "failure-details.png"
             run.proc.poll.return_value = None
-            with patch("evidence.ocr", side_effect=["Console stopped", "Pause timed out details"]):
+            with patch("evidence.ocr", side_effect=["Console stopped", "Console stopped", "Pause timed out details"]):
                 run.failure_details()
+            self.assertEqual(run.mon.screen.call_count, 2)
             self.assertEqual(run.report, {"diagnostic": "failure-details.png", "issue": "Pause timed out"})

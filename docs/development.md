@@ -168,6 +168,10 @@ then each `test.json` for execution mode, tested image, last step, elapsed
 times, disk hashes and write counters. Failed observations stay failed.
 A blocked case lists the missing prerequisite. Keep a new run for each
 retry. Inspect screenshots before diagnosing an OCR miss as a product bug.
+The operator check waits for Sound, Display and Home before closing the
+windowed console, then verifies full screen after relaunch. After a denied
+library retry, the stopped frame may linger while Power opens. The test still
+requires the Power menu, the shutdown confirmation and a guest shutdown.
 The Portable check reads **Home music** at 2/5, changes it to 3/5 and
 requires 3/5 on the restored volume. If the slash is hard to read, it
 checks digits on that same Sound screen with adaptive thresholding.

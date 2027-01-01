@@ -113,6 +113,11 @@ class Run:
     def expect(self, step, pattern, timeout=55, *, music=None, alternate=False):
         until = min(self.until, time.monotonic() + timeout)
         previous = None
+        # Recovery deliberately leaves "Console stopped" on screen. A slow
+        # guest may paint Power after the first capture. Still require the
+        # actual power menu, confirmation and guest-requested shutdown.
+        leaving_recovery = (step == "power" and self.report.get("case") == "recovery"
+                            and self.report.get("lastCompleted") == "still-stopped")
         while time.monotonic() < until:
             check(self.proc.poll() is None, "VM exited during " + step)
             path = self.mon.screen("latest")
@@ -136,7 +141,7 @@ class Run:
                         print("  Save not confirmed on", step, flush=True)
                     self.record(step, saved, **extra)
                     return text
-                if (not step.startswith("opening-") and step != "diagnosis"
+                if (not leaving_recovery and not step.startswith("opening-") and step != "diagnosis"
                         and re.search("Console stopped", text, re.I)):
                     raise ValueError("unexpected console failure during " + step)
             time.sleep(.65)
@@ -173,14 +178,19 @@ class Run:
             return
         if re.search("console stopped", ocr(last), re.I):
             self.keys("up", "up", "ret")
-            time.sleep(1)
-            diagnostic = self.mon.screen("failure-details")
-            self.report["diagnostic"] = diagnostic.name
-            text = ocr(diagnostic).lower()
-            for label in ("Pause timed out", "Library access denied", "Console error",
-                          "Startup failed", "Window unavailable"):
-                if label.lower() in text:
-                    self.report["issue"] = label
+            # A diagnostic is advisory. Keep the failure and its original
+            # frame even if the details panel never arrives.
+            for _ in range(5):
+                time.sleep(1)
+                diagnostic = self.mon.screen("failure-details")
+                self.report["diagnostic"] = diagnostic.name
+                text = ocr(diagnostic).lower()
+                for label in ("Pause timed out", "Library access denied", "Console error",
+                              "Startup failed", "Window unavailable"):
+                    if label.lower() in text:
+                        self.report["issue"] = label
+                        return
+                if "console stopped" not in text:
                     break
 
     def restart(self):
@@ -452,7 +462,15 @@ class Run:
         self.expect("closed-window-choice", "back at boot", 90)
         self.keys("ret")
         self.expect("windowed-choice", r"comet r[auo]n.*add game.*full\s*screen", 240)
-        self.keys("ctrl+comma", "down", "right", "down", "ret", "esc", "esc", "ctrl+q")
+        # The window manager can draw Home before it accepts shortcuts.
+        # Observe both Settings pages before changing the saved choice.
+        self.keys("ctrl+comma")
+        self.expect("windowed-sound", "home music.*menu sounds", alternate=True)
+        self.keys("down", "right", "down")
+        self.expect("windowed-display", "start in full screen", alternate=True)
+        self.keys("ret", "esc", "esc")
+        self.expect("windowed-home", r"comet r[auo]n.*add game.*full\s*screen", alternate=True)
+        self.keys("ctrl+q")
         self.expect("closed-after-restore", "back at boot", 90)
         self.keys("ret")
         self.expect("fullscreen-restored", r"comet r[auo]n.*add game.*windowed", 240)
