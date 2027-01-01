@@ -71,10 +71,10 @@ Repeat it separately with `python3 boot.py smoke --translated`.
   in `builder/seed.json`. Only `builder/archives.lock` packages are mirrored.
   The player uses its normal clock.
 - A private checkout or download cache can use a restrictive umask such as
-  `0077`. Inside the disposable guest archive, the builder gives the packaging
-  account read access to the recipe and runtime inputs. It also normalizes
-  image source modes. Host permissions, volume identities and update
-  files stay unchanged.
+  `0077`. Inside the disposable guest archive, APT can read the signed
+  Debian indexes and package archives, and the packaging account can read
+  the recipe and runtime inputs. The builder also normalizes image source
+  modes. Host permissions, volume identities and update files stay unchanged.
 - Package Universal as an ordinary user. Verify each archive before extraction
   and the inventory before and after hidden smoke. Exercise the native virtual
   helper separately. Check the native channel helper and the reviewed game

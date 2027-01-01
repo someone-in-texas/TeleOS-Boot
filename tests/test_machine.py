@@ -53,10 +53,13 @@ class GuestInputs(unittest.TestCase):
             root = Path(tmp)
             (root / "builder").mkdir()
             (root / "image").mkdir()
-            stages = {"package": ("SDL3.tar.gz", "electron.zip"), "iso": ("image",),
-                      "media": ("identity", "TeleOS-Boot.tbu")}
+            stages = {"base": (), "package": ("SDL3.tar.gz", "electron.zip"), "iso": ("image",),
+                      "media": ("identity", "compatibility", "TeleOS-Boot.tbu")}
+            index = "dists/trixie/main/binary-amd64/Packages.xz"
+            package = "mirror/pool/example.deb"
+            mirror = {"mirror/" + index: "main.xz", package: "example.deb"}
             names = ("builder/package", "image/grub.cfg", "image/command",
-                     *stages["package"], *stages["media"])
+                     *mirror.values(), *stages["package"], *stages["media"])
             for name in names:
                 (root / name).write_bytes(name.encode())
 
@@ -67,11 +70,15 @@ class GuestInputs(unittest.TestCase):
                 for stage, inputs in stages.items():
                     with self.subTest(stage=stage, mask=oct(mask)):
                         data = io.BytesIO()
-                        with tarfile.open(fileobj=data, mode="w") as tar:
-                            machine.add_build_inputs(tar, stage, {k: root / k for k in inputs})
+                        files = {k: root / k for k in inputs}
+                        files[package] = root / mirror[package]
+                        with patch.object(machine, "INDEXES", {"main.xz": index}), \
+                                patch.object(machine, "seed", side_effect=lambda name: root / name), \
+                                tarfile.open(fileobj=data, mode="w") as tar:
+                            machine.add_build_inputs(tar, stage, files)
                         data.seek(0)
                         with tarfile.open(fileobj=data) as tar:
-                            expected = set(inputs) | {"builder/package"}
+                            expected = set(inputs) | set(mirror) | {"builder/package"}
                             if stage == "iso":
                                 expected.update({"image/grub.cfg", "image/command"})
                             self.assertCountEqual(tar.getnames(), expected)
@@ -84,7 +91,8 @@ class GuestInputs(unittest.TestCase):
                                     executable = item.isdir() or item.name == "image/command"
                                     self.assertEqual(item.mode, 0o755 if executable else 0o644)
                                 if item.isfile():
-                                    self.assertEqual(tar.extractfile(item).read(), item.name.encode())
+                                    payload = mirror.get(item.name, item.name).encode()
+                                    self.assertEqual(tar.extractfile(item).read(), payload)
                 self.assertEqual(original, {name: (root / name).stat().st_mode for name in original})
 
     def test_untrusted_preview_rejected_before_extraction(self):
