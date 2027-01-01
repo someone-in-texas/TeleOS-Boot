@@ -2,9 +2,8 @@
 
 Boot 3.0.3 build 7 uses Universal build 101 from
 [boot-integration](https://github.com/someone-in-texas/TeleOS-Universal/tree/boot-integration)
-at the reviewed commit in
-[the lock](../sources.lock.json), using the library baseline from build 100 at
-`e28979890ee34c5fa8078637151019b86e003fec`. Its contract selects Platform
+at the revision in [the source lock](../sources.lock.json). The same lock
+pins the portable library baseline to desktop build 100. Its contract selects Platform
 `1c663f2a335e3f0aed1c592af3b774434bf5cc57`. The historical Mac reference
 in that contract stays pinned. The Boot preview has its own build number.
 Boot and the desktop preview use the same code for catalog parsing,
