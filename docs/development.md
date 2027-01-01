@@ -133,6 +133,9 @@ does not erase a failure. Matching package lists alone do not establish byte
 reproducibility. The comparison checks the ISO itself. If hashes differ,
 start with changed files, then compressed filesystems and firmware metadata.
 The regular-file inventory excludes timestamps, directory metadata and links.
+The builder sets the five public documents at the root of the ISO to mode
+`0644` so a private host umask cannot change the image or hide a notice.
+This leaves host files and player libraries under their own permissions.
 
 Each ISO boot uses fresh OVMF variables and a read-only image. Interactive
 boots use the actual VM window. `--check` reads the rendered VM display

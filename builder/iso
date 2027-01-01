@@ -79,7 +79,8 @@ mkfs.vfat -F 32 --invariant -n TELEOS_EFI esp.img
 mmd -i esp.img ::EFI ::EFI/BOOT
 touch -d "@$epoch" efi/BOOTX64.EFI
 mcopy -m -i esp.img efi/BOOTX64.EFI ::EFI/BOOT/BOOTX64.EFI
-cp LICENSE NOTICE record.json packages.tsv output/licenses.txt cd/
+# Keep public files readable in both ISO trees regardless of the build host umask.
+install -m 0644 LICENSE NOTICE record.json packages.tsv output/licenses.txt cd/
 find cd -exec touch -d "@$epoch" {} +
 name=TeleOS-Boot-DP1-amd64.iso
 xorriso -as mkisofs -R -J -V TELEOS_BOOT -iso-level 3 -partition_offset 16 \

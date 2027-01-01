@@ -1,6 +1,7 @@
 import ast
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from xml.etree import ElementTree
 
@@ -11,13 +12,31 @@ IMAGE = ROOT / "image"
 
 
 class ImageBoundary(unittest.TestCase):
-    def test_boot_license_is_present_in_the_live_system_and_iso(self):
+    def test_boot_license_is_present_in_the_live_system(self):
         license_text = (ROOT / "LICENSE").read_text()
         self.assertTrue(license_text.startswith("MIT License\n"))
         self.assertIn("sell", license_text)
         entries = notices.documents()
         self.assertEqual([next(entries).name, next(entries).name], ["LICENSE", "NOTICE"])
-        self.assertIn("cp LICENSE NOTICE record.json packages.tsv output/licenses.txt cd/", (ROOT / "builder/iso").read_text())
+
+    def test_iso_includes_licenses_and_metadata_with_fixed_public_modes(self):
+        sources = ["LICENSE", "NOTICE", "record.json", "packages.tsv", "output/licenses.txt"]
+        command = ["install", "-m", "0644", *sources, "cd/"]
+        self.assertIn(" ".join(command), (ROOT / "builder/iso").read_text().splitlines())
+        for mask in (0o022, 0o077):
+            with self.subTest(mask=mask), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "cd").mkdir()
+                (root / "output").mkdir()
+                for name in sources:
+                    (root / name).write_text(name)
+                    (root / name).chmod(0o666 & ~mask)
+                subprocess.run(command, cwd=root, umask=mask, check=True)
+                for name in sources:
+                    file = root / "cd" / Path(name).name
+                    self.assertEqual(file.read_text(), name)
+                    self.assertEqual(file.stat().st_mode & 0o777, 0o644)
+                    self.assertEqual((root / name).stat().st_mode & 0o777, 0o666 & ~mask)
 
     def test_player_font_coverage(self):
         packages = (ROOT / "builder/packages").read_text().split()
